@@ -7,7 +7,7 @@ obs --version | head -1
 # NOALBS linux binary
 mkdir -p /tmp/noalbs && cd /tmp/noalbs
 curl -sL -o n.tgz https://github.com/NOALBS/nginx-obs-automatic-low-bitrate-switching/releases/download/v2.21.1/noalbs-v2.21.1-x86_64-unknown-linux-musl.tar.gz
-tar xzf n.tgz && ls -la
+tar xzf n.tgz && mv noalbs-*/noalbs ./noalbs && chmod +x ./noalbs && ls -la
 find . -type f -name 'noalbs*' -exec chmod +x {} \; -exec ls -la {} \;
 cd /
 # sample 1080p HEVC like the iPhone (about 2 Mbps), looped to local UDP
