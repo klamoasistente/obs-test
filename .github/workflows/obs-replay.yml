@@ -20,7 +20,7 @@ jobs:
           sudo apt-get install -y -qq nginx libnginx-mod-rtmp ffmpeg python3-pip
           printf 'rtmp { server { listen 1935; application live { live on; record off; } } }\n' | sudo tee /etc/nginx/rtmp.conf
           echo 'include /etc/nginx/rtmp.conf;' | sudo tee -a /etc/nginx/nginx.conf
-          pip3 install -q -U yt-dlp || sudo curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp && sudo chmod +x /usr/local/bin/yt-dlp
+          pip3 install -q -U --break-system-packages yt-dlp || (curl -sL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp | sudo tee /usr/local/bin/yt-dlp >/dev/null && sudo chmod +x /usr/local/bin/yt-dlp)
           yt-dlp --version
       - name: replay (${{ inputs.mode }})
         env:
