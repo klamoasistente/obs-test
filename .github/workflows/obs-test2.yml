@@ -1,0 +1,12 @@
+name: obs-test2
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PLAYER_URL: ${{ secrets.PLAYER_URL }}
+      DURATION: "600"
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test2.sh
