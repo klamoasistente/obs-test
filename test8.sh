@@ -44,7 +44,7 @@ sc={"current_scene":"S","current_program_scene":"S","scene_order":[{"name":"S"}]
 "sources":[{"id":"browser_source","name":"brb","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,
 "settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":False,"restart_when_active":False}},
 {"id":"text_ft2_source_v2","name":"msg","versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":"Vuelvo enseguida","font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}},
-{"id":"scene","name":"S","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[{"name":"msg","id":2,"visible":True,"pos":{"x":160.0,"y":300.0},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":0,"bounds":{"x":0.0,"y":0.0},"bounds_alignment":0,"align":5},{"name":"brb","id":1,"visible":True,"pos":{"x":0.0,"y":0.0},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":2,"bounds":{"x":1280.0,"y":720.0},"bounds_alignment":0,"align":5}]}}]}
+{"id":"scene","name":"S","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[{"name":"brb","id":1,"visible":True,"pos":{"x":0.0,"y":0.0},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":2,"bounds":{"x":1280.0,"y":720.0},"bounds_alignment":0,"align":5},{"name":"msg","id":2,"visible":True,"pos":{"x":160.0,"y":300.0},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":0,"bounds":{"x":0.0,"y":0.0},"bounds_alignment":0,"align":5}]}}]}
 json.dump(sc,open(os.path.expanduser("~/.config/obs-studio/basic/scenes/test.json"),"w"))
 PY
 export LIBGL_ALWAYS_SOFTWARE=1
@@ -61,5 +61,5 @@ ls -la /tmp/f.jpg
 ffmpeg -y -loglevel error -ss 200 -t 10 -i "$F" -vf scale=640:-2 -c:v libx264 -preset veryfast -crf 30 -c:a aac -b:a 64k -movflags +faststart /tmp/brb.mp4
 ls -la /tmp/brb.mp4
 mkdir -p media && cp /tmp/brb.mp4 media/brb.mp4 && cp /tmp/f.jpg media/brb.jpg
-git config user.name bot; git config user.email bot@users.noreply.github.com
+git config user.name bot; git config user.email bot@users.noreply.github.com; git pull -q --rebase
 git add media && git commit -qm "media" && git push -q && echo PUSHED
