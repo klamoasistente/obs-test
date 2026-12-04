@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+set +x
+sudo add-apt-repository -y ppa:obsproject/obs-studio > /dev/null 2>&1
+sudo apt-get update -qq
+sudo apt-get install -y -qq obs-studio xvfb ffmpeg libgl1-mesa-dri python3-websocket curl ca-certificates > /dev/null 2>&1
+obs --version | head -1
+# NOALBS linux binary
+mkdir -p /tmp/noalbs && cd /tmp/noalbs
+curl -sL -o n.tgz https://github.com/NOALBS/nginx-obs-automatic-low-bitrate-switching/releases/download/v2.21.1/noalbs-v2.21.1-x86_64-unknown-linux-musl.tar.gz
+tar xzf n.tgz && ls -la
+find . -type f -name 'noalbs*' -exec chmod +x {} \; -exec ls -la {} \;
+cd /
+# sample 1080p HEVC like the iPhone (about 2 Mbps), looped to local UDP
+ffmpeg -y -loglevel error -f lavfi -i "testsrc2=size=1920x1080:rate=30" -f lavfi -i "sine=frequency=440" -t 20 -vf "noise=alls=12:allf=t" -c:v libx265 -preset ultrafast -b:v 2000k -x265-params log-level=error -pix_fmt yuv420p -c:a aac -ar 48000 -ac 1 -f mpegts /tmp/s.ts
+ffmpeg -loglevel error -re -stream_loop -1 -i /tmp/s.ts -c copy -f mpegts "udp://127.0.0.1:5000?pkt_size=1316" &
+mkdir -p ~/.config/obs-studio/basic/scenes ~/.config/obs-studio/basic/profiles/test /tmp/rec ~/.config/obs-studio/plugin_config/obs-websocket
+echo '{"server_enabled":true,"server_port":4455,"auth_required":false,"alerts_enabled":false}' > ~/.config/obs-studio/plugin_config/obs-websocket/config.json
+cat > ~/.config/obs-studio/global.ini <<EOF
+[General]
+FirstRun=true
+BrowserHWAccel=false
+[Basic]
+Profile=test
+ProfileDir=test
+SceneCollection=test
+SceneCollectionFile=test
+EOF
+cat > ~/.config/obs-studio/basic/profiles/test/basic.ini <<EOF
+[General]
+Name=test
+[Video]
+BaseCX=1280
+BaseCY=720
+OutputCX=1280
+OutputCY=720
+FPSType=0
+FPSCommon=30
+[Output]
+Mode=Simple
+[SimpleOutput]
+FilePath=/tmp/rec
+RecFormat2=mkv
+RecQuality=Stream
+StreamEncoder=x264
+VBitrate=2500
+ABitrate=160
+Preset=superfast
+EOF
+python3 - <<'PY'
+import json,os
+u="https://tools.irl4.me/qlipz/topclips.html?channel=klamojino123&list=randommo&year=from2026&bg=2&fwd=nologo,new,bg=2,tr=zoom"
+def item(n,i,x=0.0,y=0.0,b=2,bx=1280.0,by=720.0):
+    return {"name":n,"id":i,"visible":True,"pos":{"x":x,"y":y},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":b,"bounds":{"x":bx,"y":by},"bounds_alignment":0,"align":5}
+def txt(n,t):
+    return {"id":"text_ft2_source_v2","name":n,"versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":t,"font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}}
+src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"udp://127.0.0.1:5000","input_format":"mpegts","close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
+txt("msg","Vuelvo enseguida"),
+txt("lowmsg","Senal baja"),
+txt("privmsg","Privacidad"),
+{"id":"color_source_v3","name":"bg","versioned_id":"color_source_v3","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"color":4278190080}},
+{"id":"scene","name":"live","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("vid",1)]}},
+{"id":"scene","name":"low","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("lowmsg",2,300.0,300.0,0,0.0,0.0)]}},
+{"id":"scene","name":"brb","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("brbpage",1),item("msg",2,160.0,300.0,0,0.0,0.0)]}},
+{"id":"scene","name":"privacy","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("bg",1),item("privmsg",2,280.0,300.0,0,0.0,0.0)]}}]
+sc={"current_scene":"live","current_program_scene":"live","scene_order":[{"name":"live"},{"name":"low"},{"name":"brb"},{"name":"privacy"}],"name":"test","sources":src}
+json.dump(sc,open(os.path.expanduser("~/.config/obs-studio/basic/scenes/test.json"),"w"))
+PY
+cat > /tmp/getscene.py <<'PY'
+import json,websocket
+try:
+    ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=5)
+    ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
+    ws.send(json.dumps({"op":6,"d":{"requestType":"GetCurrentProgramScene","requestId":"1","requestData":{}}}))
+    r=json.loads(ws.recv()); print(r["d"]["responseData"]["sceneName"])
+    ws.close()
+except Exception as e:
+    print("ERR",e)
+PY
+# fake nginx stats server
+cat > /tmp/stats.py <<'PY'
+from http.server import BaseHTTPRequestHandler,HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try: body=open('/tmp/stat.xml','rb').read()
+        except Exception: body=b''
+        self.send_response(200); self.send_header('Content-Type','text/xml'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self,*a): pass
+HTTPServer(('127.0.0.1',8888),H).serve_forever()
+PY
+python3 -c "
+import json
+cfg={
+ 'user':{'name':'test'},
+ 'switcher':{'bitrateSwitcherEnabled':True,'onlySwitchWhenStreaming':False,'instantlySwitchOnRecover':True,'autoSwitchNotification':False,'retryAttempts':3,
+   'triggers':{'low':1000,'offline':0},
+   'switchingScenes':{'normal':'live','low':'low','offline':'brb'},
+   'streamServers':[{'type':'nginx','statsUrl':'http://127.0.0.1:8888/stat','application':'publish','key':'live','name':'local','priority':0,'enabled':True}]},
+ 'software':{'type':'Obs','host':'127.0.0.1','port':4455},
+ 'optionalScenes':{'privacy':'privacy'},
+ 'chat':{'platform':'Twitch','username':'klamojino123','admins':['klamojino123'],'ignoreUsers':[],'language':'ES','prefix':'!','enablePublicCommands':False,'enableModCommands':False,'enableAutoStopStreamOnHostOrRaid':False,'announceRaidOnAutoStop':False},
+ 'optionalOptions':{'twitchTranscodingCheck':False,'twitchTranscodingRetries':5,'twitchTranscodingDelaySeconds':15,'offlineTimeout':None,'recordWhileStreaming':False,'switchToStartingSceneOnStreamStart':False,'switchFromStartingSceneToLiveScene':False},
+ 'logToFile': False}
+json.dump(cfg,open('/tmp/noalbs/config.json','w'),indent=1)
+print(open('/tmp/noalbs/config.json').read())
+"
+statxml() { printf '<rtmp><server><application><name>publish</name><live><stream><name>live</name><bw_video>%s</bw_video><meta><video><width>1920</width><height>1080</height><frame_rate>30</frame_rate><codec>H265</codec></video><audio><codec>AAC</codec></audio></meta>%s</stream></live></application></server></rtmp>' "$1" "$2" > /tmp/stat.xml; }
+statxml 2500000 '<active/>'
+python3 /tmp/stats.py &
+export LIBGL_ALWAYS_SOFTWARE=1
+xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startrecording --disable-shutdown-check --disable-updater > /tmp/obs.log 2>&1 &
+echo "$(date +%s)" > /tmp/rec0
+sleep 12
+python3 /tmp/getscene.py
+cd /tmp/noalbs
+TWITCH_BOT_USERNAME=klamobot TWITCH_BOT_OAUTH="$TWITCH_BOT_OAUTH" RUST_LOG=info ./noalbs > /tmp/noalbs.log 2>&1 &
+cd /
+sleep 10
+echo "=== noalbs startup"; head -30 /tmp/noalbs.log
+phase() { echo "--- phase $1"; for i in 1 2 3 4 5 6; do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done; top -b -n1 | head -12 | tail -5; }
+echo "=== WATCH WINDOW OPEN (Daniel can type commands in Twitch chat now)"
+for i in $(seq 1 42); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
+top -b -n1 | head -12 | tail -5
+echo "=== noalbs log tail"; tail -60 /tmp/noalbs.log
+python3 - <<'PYN3'
+import subprocess, os
+rec0 = int(open('/tmp/rec0').read().strip())
+rows = [l.split() for l in open('/tmp/scenes.log')]
+F = sorted(subprocess.run(['ls','/tmp/rec'],capture_output=True,text=True).stdout.split())
+mkvs = [f for f in F if f.endswith('.mkv')]
+mkv = '/tmp/rec/' + mkvs[0]
+os.makedirs('/tmp/obsmedia', exist_ok=True)
+changes = []
+prev = None
+for ep, hh, kv in rows:
+    sc = kv.split('=',1)[1]
+    if sc != prev and not sc.startswith('ERR'):
+        changes.append((int(ep), hh, sc)); prev = sc
+print('changes:', changes)
+for i,(ep,hh,sc) in enumerate(changes[:6]):
+    off = max(1, ep - rec0 + 3)
+    subprocess.run(['ffmpeg','-y','-loglevel','error','-ss',str(off),'-i',mkv,'-frames:v','1','-vf','scale=640:-1','-q:v','8','/tmp/obsmedia/chat-%d-%s.jpg' % (i, sc)])
+    print('frame', i, sc, 'at', off)
+if len(changes) >= 2:
+    ep, hh, sc = changes[1]
+    off = max(1, ep - rec0 - 8)
+    subprocess.run(['ffmpeg','-y','-loglevel','error','-ss',str(off),'-t','16','-i',mkv,'-vf','scale=640:-2','-c:v','libx264','-preset','veryfast','-crf','30','-c:a','aac','-b:a','64k','-movflags','+faststart','/tmp/obsmedia/chat-switch.mp4'])
+    print('clip at', off)
+PYN3
+ls -la /tmp/obsmedia
+mkdir -p media
+cp /tmp/obsmedia/* media/ 2>/dev/null
+cp /tmp/scenes.log media/chat-scenes.txt 2>/dev/null
+cp /tmp/noalbs.log media/chat-noalbs.log 2>/dev/null
+git config user.name bot; git config user.email bot@users.noreply.github.com; git pull -q --rebase
+git add media && git commit -qm "media test13" && git push -q && echo PUSHED
+pkill -INT obs || true
+pkill -f 'noalbs$' || pkill noalbs || true
+sleep 5
+grep -iE 'skipped|dropped|lagged' /tmp/obs.log | head -5
+ls -la /tmp/rec
