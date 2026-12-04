@@ -1,0 +1,11 @@
+name: obs-test9
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      DURATION: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test9.sh
