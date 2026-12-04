@@ -95,7 +95,7 @@ cfg={
  'switcher':{'bitrateSwitcherEnabled':True,'onlySwitchWhenStreaming':False,'instantlySwitchOnRecover':True,'autoSwitchNotification':False,'retryAttempts':3,
    'triggers':{'low':1000,'offline':0},
    'switchingScenes':{'normal':'live','low':'low','offline':'brb'},
-   'streamServers':[{'streamServer':{'type':'nginx','statsUrl':'http://127.0.0.1:8888/stat','application':'publish','key':'live'},'name':'local','priority':0,'enabled':True}]},
+   'streamServers':[{'streamServer':{'type':'Nginx','statsUrl':'http://127.0.0.1:8888/stat','application':'publish','key':'live'},'name':'local','priority':0,'enabled':True}]},
  'software':{'type':'Obs','host':'127.0.0.1','port':4455},
  'optionalScenes':{'privacy':'privacy'},
  'chat':{'platform':'Twitch','username':'klamojino123','admins':['klamojino123'],'ignoreUsers':[],'language':'ES','prefix':'!','enablePublicCommands':False,'enableModCommands':False,'enableAutoStopStreamOnHostOrRaid':False,'announceRaidOnAutoStop':False},
