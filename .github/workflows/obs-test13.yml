@@ -1,0 +1,11 @@
+name: obs-test13
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      TWITCH_BOT_OAUTH: ${{ secrets.TWITCH_BOT_OAUTH }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test13.sh
