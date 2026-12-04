@@ -1,0 +1,11 @@
+name: obs-test6c
+on: workflow_dispatch
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DURATION: "120"
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash test6c.sh
