@@ -5,6 +5,8 @@
 # GOLIVE=yes  : nginx empuja la salida a Twitch (rtmp push, sin recodificar)
 # ENDHHMM opcional (HHMM UTC): si se pasa, el run NO relanza sucesor al terminar
 set -u
+[ -n "${PLAYER_URL_PC:-}" ] && export PLAYER_URL1="$PLAYER_URL_PC"
+[ -n "${STATS_URL_PC:-}" ] && export STATS_URL1="$STATS_URL_PC"
 MODE="${MODE:-irl}"
 GOLIVE="${GOLIVE:-no}"
 MAXMIN="${MAXMIN:-345}"
