@@ -46,6 +46,14 @@ VBitrate=2500
 ABitrate=160
 Preset=superfast
 EOF
+python3 - <<'PYSVC'
+import json,os
+if os.environ.get("STREAM_TO_TWITCH")=="yes" and os.environ.get("TWITCH_STREAM_KEY"):
+    json.dump({"settings":{"server":"rtmp://live.twitch.tv/app","key":os.environ["TWITCH_STREAM_KEY"]},"type":"rtmp_common"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
+    print("stream service configured (key not shown)")
+else:
+    print("stream service NOT configured (STREAM_TO_TWITCH!=yes)")
+PYSVC
 python3 - <<'PY'
 import json,os
 u="https://tools.irl4.me/qlipz/topclips.html?channel=klamojino123&list=randommo&year=from2026&bg=2&fwd=nologo,new,bg=2,tr=zoom"
@@ -77,6 +85,18 @@ try:
 except Exception as e:
     print("ERR",e)
 PY
+cat > /tmp/wscmd.py <<'PYWS'
+import json,sys,websocket
+try:
+    ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=8)
+    ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
+    ws.send(json.dumps({"op":6,"d":{"requestType":sys.argv[1],"requestId":"1","requestData":{}}}))
+    r=json.loads(ws.recv()); st=r["d"].get("requestStatus",{})
+    print(sys.argv[1], "result=", st.get("result"), "code=", st.get("code"))
+    ws.close()
+except Exception as e:
+    print("ERR",e)
+PYWS
 # fake nginx stats server
 cat > /tmp/stats.py <<'PY'
 from http.server import BaseHTTPRequestHandler,HTTPServer
@@ -119,7 +139,9 @@ sleep 10
 echo "=== noalbs startup"; head -30 /tmp/noalbs.log
 phase() { echo "--- phase $1"; for i in 1 2 3 4 5 6; do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done; top -b -n1 | head -12 | tail -5; }
 echo "=== WATCH WINDOW OPEN (Daniel can type commands in Twitch chat now)"
+if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "starting Twitch output"; python3 /tmp/wscmd.py StartStream; sleep 6; fi
 for i in $(seq 1 60); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
+if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "stopping Twitch output"; python3 /tmp/wscmd.py StopStream; sleep 8; fi
 top -b -n1 | head -12 | tail -5
 echo "=== noalbs log tail"; tail -60 /tmp/noalbs.log
 python3 - <<'PYN3'
