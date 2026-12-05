@@ -13,6 +13,8 @@ jobs:
       TWITCH_STREAM_KEY: ${{ secrets.TWITCH_STREAM_KEY }}
       PLAYER_URL1: ${{ secrets.PLAYER_URL1 }}
       STATS_URL1: ${{ secrets.STATS_URL1 }}
+      SE_OVERLAY_URL: ${{ secrets.SE_OVERLAY_URL }}
+      SE_LIVE_URL: ${{ secrets.SE_LIVE_URL }}
     steps:
       - uses: actions/checkout@v4
       - name: config desde launch.json
