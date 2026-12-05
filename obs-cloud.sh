@@ -233,7 +233,7 @@ relay_start() {
   [ -n "${TWITCH_STREAM_KEY:-}" ] || { echo "RELAY: sin key"; return 1; }
   if pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY: ya activo"; return 0; fi
   touch /tmp/relay_want; rm -f /tmp/relay.prog; date +%s > /tmp/relay_t0
-  nohup ffmpeg -loglevel warning -analyzeduration 15000000 -probesize 15000000 -progress /tmp/relay.prog -i rtmp://127.0.0.1/live/main -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -c:a aac -b:a 128k -ar 44100 -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
+  nohup ffmpeg -loglevel info -rtmp_live live -analyzeduration 8000000 -probesize 8000000 -progress /tmp/relay.prog -i rtmp://127.0.0.1/live/main -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -c:a aac -b:a 128k -ar 44100 -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
   echo "RELAY ON $(date -u)"
 }
 relay_stop() {
@@ -311,7 +311,7 @@ for i in $(seq 1 $ITER); do
   if [ $((i % 6)) = 4 ] && [ $i -lt 60 ]; then echo "VODLOG: $(grep -E 'LUMA|DROP|OK vod' /tmp/vodloop.log 2>/dev/null | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
-  if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -6 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/relay_want ] && [ -f /tmp/relay_t0 ] && pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null && [ $(( $(date +%s) - $(cat /tmp/relay_t0) )) -gt 45 ]; then
     FR=$(grep -E '^frame=' /tmp/relay.prog 2>/dev/null | tail -1 | cut -d= -f2)
     if [ "${FR:-0}" -lt 30 ] 2>/dev/null; then echo "RELAY SIN VIDEO (frame=${FR:-0}), reiniciando relevo"; pkill -f 'ffmpeg.*live\.twitch\.tv'; sleep 2; relay_start; fi
