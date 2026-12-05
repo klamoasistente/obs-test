@@ -64,7 +64,7 @@ vodloop() {
   while :; do
     ffmpeg -hide_banner -loglevel error -stats_period 30 -re -fflags +genpts -f concat -safe 0 -i list.txt \
       -c:v libx264 -preset superfast -b:v 2500k -maxrate 2500k -bufsize 5000k \
-      -c:a aac -b:a 128k -ar 44100 -f flv rtmp://127.0.0.1/src/vods
+      -c:a aac -b:a 128k -ar 44100 -g 60 -f mpegts "udp://127.0.0.1:1234?pkt_size=1316"
     echo "VOD LOOP ENDED, restarting in 5s"; sleep 5
   done
 }
@@ -73,7 +73,7 @@ if [ "$MODE" = replay ]; then
   echo "vodloop lanzado, esperando seÃ±al..."
   for n in $(seq 1 60); do
     sleep 5
-    if timeout 15 ffmpeg -loglevel error -i rtmp://127.0.0.1/src/vods -frames:v 10 -f null - 2>/dev/null; then echo "VODS PROBE OK"; break; fi
+    if grep -q "^OK " /tmp/vodloop.log 2>/dev/null; then sleep 8; echo "VODS PROBE OK (udp)"; break; fi
     [ "$n" = 60 ] && echo "WARN: vods aÃºn no legibles"
   done
 fi
@@ -82,7 +82,7 @@ fi
 cat > /tmp/pull.sh <<'PULL'
 #!/bin/bash
 while :; do
-  ffmpeg -hide_banner -loglevel error -i "$2" -c copy -f flv "rtmp://127.0.0.1/src/$1" &
+  ffmpeg -hide_banner -loglevel error -timeout 8000000 -i "$2" -c copy -f mpegts "udp://127.0.0.1:$3?pkt_size=1316" &
   echo $! > "/tmp/pull_$1.pid"
   wait $!
   echo "pull $1 caido, reintento en 3s"; sleep 3
@@ -91,14 +91,14 @@ PULL
 chmod +x /tmp/pull.sh
 VID_INPUT="${PLAYER_URL1:-}"
 if [ "${PLAYER_URL1:-}" != "" ] && [ "${PLAYER_URL1#srt://}" != "$PLAYER_URL1" ]; then
-  VID_INPUT="rtmp://127.0.0.1/src/pc"
-  nohup /tmp/pull.sh pc "$PLAYER_URL1" > /tmp/pull_pc.log 2>&1 &
+  VID_INPUT="udp://127.0.0.1:1235?fifo_size=5000000&overrun_nonfatal=1"
+  nohup /tmp/pull.sh pc "$PLAYER_URL1" 1235 > /tmp/pull_pc.log 2>&1 &
   echo "SRT->RTMP PC -> $VID_INPUT"
 fi
 VID2_INPUT="${PLAYER_URL_MOB:-}"
 if [ -n "${PLAYER_URL_MOB:-}" ] && [ "${PLAYER_URL_MOB#srt://}" != "$PLAYER_URL_MOB" ]; then
-  VID2_INPUT="rtmp://127.0.0.1/src/mob"
-  nohup /tmp/pull.sh mob "$PLAYER_URL_MOB" > /tmp/pull_mob.log 2>&1 &
+  VID2_INPUT="udp://127.0.0.1:1236?fifo_size=5000000&overrun_nonfatal=1"
+  nohup /tmp/pull.sh mob "$PLAYER_URL_MOB" 1236 > /tmp/pull_mob.log 2>&1 &
   echo "SRT->RTMP movil -> $VID2_INPUT"
 fi
 export VID_INPUT VID2_INPUT
@@ -152,8 +152,8 @@ def item(n,i,x=0.0,y=0.0,b=2,bx=1280.0,by=720.0):
     return {"name":n,"id":i,"visible":True,"pos":{"x":x,"y":y},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":b,"bounds":{"x":bx,"y":by},"bounds_alignment":0,"align":5}
 def txt(n,t):
     return {"id":"text_ft2_source_v2","name":n,"versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":t,"font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}}
-src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID_INPUT") or os.environ.get("PLAYER_URL1",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
-{"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"rtmp://127.0.0.1/src/vods","input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID_INPUT") or os.environ.get("PLAYER_URL1",""),"input_format":"mpegts" if (os.environ.get("VID_INPUT","").startswith("udp") ) else "","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"udp://127.0.0.1:1234?fifo_size=5000000&overrun_nonfatal=1","input_format":"mpegts","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"ffmpeg_source","name":"vid2","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID2_INPUT") or os.environ.get("PLAYER_URL_MOB",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
 {"id":"browser_source","name":"marcador","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":marcador,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
