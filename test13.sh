@@ -49,7 +49,7 @@ EOF
 python3 - <<'PYSVC'
 import json,os
 if os.environ.get("STREAM_TO_TWITCH")=="yes" and os.environ.get("TWITCH_STREAM_KEY"):
-    json.dump({"settings":{"server":"rtmp://live.twitch.tv/app","key":os.environ["TWITCH_STREAM_KEY"]},"type":"rtmp_common"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
+    json.dump({"settings":{"server":"rtmp://live.twitch.tv/app","key":os.environ["TWITCH_STREAM_KEY"]},"type":"rtmp_custom"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
     print("stream service configured (key not shown)")
 else:
     print("stream service NOT configured (STREAM_TO_TWITCH!=yes)")
