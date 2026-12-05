@@ -155,7 +155,8 @@ import json,sys,websocket
 try:
     ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=8)
     ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
-    rd={"inputName":sys.argv[2]} if len(sys.argv)>2 else {}
+    key=sys.argv[3] if len(sys.argv)>3 else "inputName"
+    rd={key:sys.argv[2]} if len(sys.argv)>2 else {}
     ws.send(json.dumps({"op":6,"d":{"requestType":sys.argv[1],"requestId":"1","requestData":rd}}))
     r=json.loads(ws.recv()); st=r["d"].get("requestStatus",{})
     print(sys.argv[1], "result=", st.get("result"), "code=", st.get("code"), "data=", r["d"].get("responseData"))
@@ -247,14 +248,23 @@ def run():
                     line=line.decode("utf-8","replace")
                     if line.startswith("PING"): s.sendall(b"PONG :tmi.twitch.tv\r\n"); continue
                     if "PRIVMSG #klamojino123" not in line: continue
-                    user=line.split("!")[0].lstrip(":") if line.startswith(":") else ""
+                    import re
+                    m=re.search(r":([A-Za-z0-9_]+)!\1@",line)
+                    user=m.group(1) if m else ""
                     msg=line.split("PRIVMSG #klamojino123 :",1)[1].strip() if "PRIVMSG #klamojino123 :" in line else ""
                     cmd=msg.lower().split()[0] if msg else ""
                     if user!="klamojino123": continue
+                    def say(m):
+                        s.sendall(f"PRIVMSG #klamojino123 :{m}\r\n".encode())
                     if cmd in ("!on","!start","!emitir"):
                         open("/tmp/cmd_on","w").write("1"); print("CMD ON",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd in ("!off","!stop","!parar"):
                         open("/tmp/cmd_off","w").write("1"); print("CMD OFF",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd=="!rerun":
+                        if len(msg.lower().split())>1 and msg.lower().split()[1]=="off":
+                            open("/tmp/cmd_rerun_off","w").write("1"); print("CMD RERUN OFF",time.strftime("%H:%M:%S"),flush=True)
+                        else:
+                            open("/tmp/cmd_rerun_on","w").write("1"); print("CMD RERUN ON",time.strftime("%H:%M:%S"),flush=True)
         except Exception as e:
             print("CHATCMD reconectando:",e,flush=True); time.sleep(10)
 run()
@@ -270,6 +280,18 @@ for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
+  if [ -f /tmp/cmd_rerun_on ]; then
+    rm -f /tmp/cmd_rerun_on
+    python3 /tmp/wscmd.py SetCurrentProgramScene replay sceneName
+    relay_start
+    echo "RERUN ON (escena replay + relevo)"
+  fi
+  if [ -f /tmp/cmd_rerun_off ]; then
+    rm -f /tmp/cmd_rerun_off
+    relay_stop
+    python3 /tmp/wscmd.py SetCurrentProgramScene live sceneName
+    echo "RERUN OFF (relevo off + escena live)"
+  fi
   line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"
   echo "$line"; echo "$line" >> /tmp/scenes.log
   if ! pgrep -x obs > /dev/null; then
