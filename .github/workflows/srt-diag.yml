@@ -12,6 +12,10 @@ jobs:
         run: |
           set -x
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+          echo "SCHEME_CHECK:"; case "$PLAYER_URL_PC" in srt://*) echo "SCHEME_OK";; *) echo "SCHEME_BAD";; esac
+          echo "LEN=${#PLAYER_URL_PC}"
+          echo "PREFIX7=${PLAYER_URL_PC:0:7}"
+          echo "CHARS: $(printf %s "$PLAYER_URL_PC" | od -c | head -2)" 
           ffmpeg -version | head -2
           echo "--- protocols:"; ffmpeg -protocols 2>/dev/null | grep -i srt || echo "NO SRT IN FFMPEG"
           echo "--- pull 5s from player url:"
