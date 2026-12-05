@@ -13,6 +13,8 @@ jobs:
       TWITCH_STREAM_KEY: ${{ secrets.TWITCH_STREAM_KEY }}
       PLAYER_URL1: ${{ secrets.PLAYER_URL1 }}
       STATS_URL1: ${{ secrets.STATS_URL1 }}
+      PLAYER_URL_PC: ${{ secrets.PLAYER_URL_PC }}
+      STATS_URL_PC: ${{ secrets.STATS_URL_PC }}
       SE_OVERLAY_URL: ${{ secrets.SE_OVERLAY_URL }}
       SE_LIVE_URL: ${{ secrets.SE_LIVE_URL }}
     steps:
