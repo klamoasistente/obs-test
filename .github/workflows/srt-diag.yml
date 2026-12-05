@@ -1,0 +1,20 @@
+name: srt-diag
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PLAYER_URL_PC: ${{ secrets.PLAYER_URL_PC }}
+    steps:
+      - name: diag
+        run: |
+          set -x
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
+          ffmpeg -version | head -2
+          echo "--- protocols:"; ffmpeg -protocols 2>/dev/null | grep -i srt || echo "NO SRT IN FFMPEG"
+          echo "--- pull 5s from player url:"
+          timeout 25 ffmpeg -hide_banner -t 5 -i "$PLAYER_URL_PC" -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -E 'YAVG=|Stream #|Error|error' | head -20
+          echo "--- probe:"
+          timeout 20 ffprobe -hide_banner "$PLAYER_URL_PC" 2>&1 | tail -6
