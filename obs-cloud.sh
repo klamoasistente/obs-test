@@ -35,6 +35,7 @@ pip install --break-system-packages -q yt-dlp
 printf 'rtmp { server { listen 1935; chunk_size 4096; application src { live on; record off; } application live { live on; record off; } } }\n' | sudo tee /etc/nginx/rtmp.conf
 grep -q 'rtmp.conf' /etc/nginx/nginx.conf || echo 'include /etc/nginx/rtmp.conf;' | sudo tee -a /etc/nginx/nginx.conf
 sudo nginx || { echo "FATAL: nginx start failed"; exit 1; }
+sudo sysctl -w net.core.rmem_max=67108864 net.core.rmem_default=8388608 net.core.wmem_max=67108864 net.core.wmem_default=8388608 > /dev/null && echo "UDP buffers OK"
 for n in $(seq 1 15); do ss -ltn 2>/dev/null | grep -q ':1935' && break; sleep 1; done
 ss -ltn | grep ':1935' || { echo "FATAL: port 1935 not listening"; exit 1; }
 
@@ -91,13 +92,13 @@ PULL
 chmod +x /tmp/pull.sh
 VID_INPUT="${PLAYER_URL1:-}"
 if [ "${PLAYER_URL1:-}" != "" ] && [ "${PLAYER_URL1#srt://}" != "$PLAYER_URL1" ]; then
-  VID_INPUT="udp://127.0.0.1:1235?fifo_size=5000000&overrun_nonfatal=1"
+  VID_INPUT="udp://127.0.0.1:1235?fifo_size=50000000&overrun_nonfatal=1&buffer_size=67108864"
   nohup /tmp/pull.sh pc "$PLAYER_URL1" 1235 > /tmp/pull_pc.log 2>&1 &
   echo "SRT->RTMP PC -> $VID_INPUT"
 fi
 VID2_INPUT="${PLAYER_URL_MOB:-}"
 if [ -n "${PLAYER_URL_MOB:-}" ] && [ "${PLAYER_URL_MOB#srt://}" != "$PLAYER_URL_MOB" ]; then
-  VID2_INPUT="udp://127.0.0.1:1236?fifo_size=5000000&overrun_nonfatal=1"
+  VID2_INPUT="udp://127.0.0.1:1236?fifo_size=50000000&overrun_nonfatal=1&buffer_size=67108864"
   nohup /tmp/pull.sh mob "$PLAYER_URL_MOB" 1236 > /tmp/pull_mob.log 2>&1 &
   echo "SRT->RTMP movil -> $VID2_INPUT"
 fi
@@ -153,7 +154,7 @@ def item(n,i,x=0.0,y=0.0,b=2,bx=1280.0,by=720.0):
 def txt(n,t):
     return {"id":"text_ft2_source_v2","name":n,"versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":t,"font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}}
 src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID_INPUT") or os.environ.get("PLAYER_URL1",""),"input_format":"mpegts" if (os.environ.get("VID_INPUT","").startswith("udp") ) else "","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
-{"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"udp://127.0.0.1:1234?fifo_size=5000000&overrun_nonfatal=1","input_format":"mpegts","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"udp://127.0.0.1:1234?fifo_size=50000000&overrun_nonfatal=1&buffer_size=67108864","input_format":"mpegts","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"ffmpeg_source","name":"vid2","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID2_INPUT") or os.environ.get("PLAYER_URL_MOB",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
 {"id":"browser_source","name":"marcador","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":marcador,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
@@ -384,7 +385,7 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
-  if [ $((i % 6)) = 3 ]; then echo "AUDIO src: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/src/vods -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 3 ]; then echo "AUDIO obs-out: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ] && [ $i -lt 60 ]; then echo "VODLOG: $(grep -E 'LUMA|DROP|OK vod' /tmp/vodloop.log 2>/dev/null | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
