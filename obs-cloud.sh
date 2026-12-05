@@ -127,18 +127,23 @@ src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled"
 {"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"rtmp://127.0.0.1/src/vods","input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
 {"id":"browser_source","name":"marcador","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":marcador,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
+{"id":"browser_source","name":"startingpg","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":True,"local_file":os.path.join(os.environ.get("GITHUB_WORKSPACE","/tmp"),"starting.html"),"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":False,"restart_when_active":False}},
+{"id":"browser_source","name":"seover","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":os.environ.get("SE_OVERLAY_URL") or "about:blank","width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":False,"restart_when_active":False}},
+{"id":"browser_source","name":"selive","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":os.environ.get("SE_LIVE_URL") or "about:blank","width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":False,"restart_when_active":False}},
 txt("msg","Vuelvo enseguida"),
 txt("lowmsg","Senal baja"),
 txt("privmsg","Privacidad"),
 {"id":"color_source_v3","name":"bg","versioned_id":"color_source_v3","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"color":4278190080}},
-{"id":"scene","name":"live","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("vid",1)]}},
-{"id":"scene","name":"replay","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("vods",1)]}},
-{"id":"scene","name":"futbol","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("marcador",2)]}},
+{"id":"scene","name":"live","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("seover",2)]}},
+{"id":"scene","name":"replay","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vods",1),item("seover",2)]}},
+{"id":"scene","name":"starting","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("startingpg",1)]}},
+{"id":"scene","name":"pc","versioned_id":"scene","enabled":True,"settings":{"id_counter":3,"items":[item("vid",1),item("seover",2),item("selive",3)]}},
+{"id":"scene","name":"futbol","versioned_id":"scene","enabled":True,"settings":{"id_counter":3,"items":[item("vid",1),item("marcador",2),item("seover",3)]}},
 {"id":"scene","name":"low","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("lowmsg",2,300.0,300.0,0,0.0,0.0)]}},
 {"id":"scene","name":"brb","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("brbpage",1),item("msg",2,160.0,300.0,0,0.0,0.0)]}},
 {"id":"scene","name":"privacy","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("bg",1),item("privmsg",2,280.0,300.0,0,0.0,0.0)]}}]
 start="replay" if mode=="replay" else "live"
-sc={"current_scene":start,"current_program_scene":start,"scene_order":[{"name":"live"},{"name":"replay"},{"name":"futbol"},{"name":"low"},{"name":"brb"},{"name":"privacy"}],"name":"test","sources":src}
+sc={"current_scene":start,"current_program_scene":start,"scene_order":[{"name":"live"},{"name":"replay"},{"name":"starting"},{"name":"pc"},{"name":"futbol"},{"name":"low"},{"name":"brb"},{"name":"privacy"}],"name":"test","sources":src}
 json.dump(sc,open(os.path.expanduser("~/.config/obs-studio/basic/scenes/test.json"),"w"))
 print("scenes: live/replay/futbol/low/brb/privacy, start=",start)
 PY
@@ -265,13 +270,17 @@ def run():
                     if user!="klamojino123": continue
                     def say(m):
                         s.sendall(f"PRIVMSG #klamojino123 :{m}\r\n".encode())
-                    if cmd in ("!on","!start","!emitir","!off","!stop","!parar","!rerun","!irl"):
+                    if cmd in ("!on","!start","!emitir","!off","!stop","!parar","!rerun","!irl","!pc","!starting"):
                         try: say("klamobot: "+cmd+" recibido")
                         except Exception as e: print("say fallo",e,flush=True)
                     if cmd in ("!on","!start","!emitir"):
                         open("/tmp/cmd_on","w").write("1"); print("CMD ON",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd in ("!off","!stop","!parar"):
                         open("/tmp/cmd_off","w").write("1"); print("CMD OFF",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd=="!pc":
+                        open("/tmp/cmd_pc_on","w").write("1"); print("CMD PC ON",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd=="!starting":
+                        open("/tmp/cmd_starting","w").write("1"); print("CMD STARTING",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd=="!irl":
                         if len(msg.lower().split())>1 and msg.lower().split()[1]=="off":
                             open("/tmp/cmd_irl_off","w").write("1"); print("CMD IRL OFF",time.strftime("%H:%M:%S"),flush=True)
@@ -307,6 +316,18 @@ for i in $(seq 1 $ITER); do
   fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
+  if [ -f /tmp/cmd_pc_on ]; then
+    rm -f /tmp/cmd_pc_on
+    python3 /tmp/wscmd.py SetCurrentProgramScene pc sceneName
+    relay_start
+    echo "PC ON (escena pc + relevo)"
+  fi
+  if [ -f /tmp/cmd_starting ]; then
+    rm -f /tmp/cmd_starting
+    python3 /tmp/wscmd.py SetCurrentProgramScene starting sceneName
+    relay_start
+    echo "STARTING (escena starting + relevo)"
+  fi
   if [ -f /tmp/cmd_irl_on ]; then
     rm -f /tmp/cmd_irl_on
     python3 /tmp/wscmd.py SetCurrentProgramScene live sceneName
