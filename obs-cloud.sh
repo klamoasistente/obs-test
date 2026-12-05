@@ -1,0 +1,306 @@
+#!/usr/bin/env bash
+# OBS en la nube permanente: OBS + NOALBS (klamobot) + fuentes SRT/VOD + salida local nginx
+# MODE=irl    : fuente vid = SRT PLAYER_URL1 (PC de Daniel via irl.com.de Stream 1)
+# MODE=replay : bucle de VODs -> nginx src -> fuente vods en OBS
+# GOLIVE=yes  : nginx empuja la salida a Twitch (rtmp push, sin recodificar)
+# ENDHHMM opcional (HHMM UTC): si se pasa, el run NO relanza sucesor al terminar
+set -u
+MODE="${MODE:-irl}"
+GOLIVE="${GOLIVE:-no}"
+MAXMIN="${MAXMIN:-345}"
+cd "$GITHUB_WORKSPACE" 2>/dev/null || cd /tmp
+echo "=== obs-cloud MODE=$MODE GOLIVE=$GOLIVE $(date -u) ==="
+
+# ENDHHMM (HHMM UTC): recorta MAXMIN para terminar a esa hora; si ya paso, salir
+if [ -n "${ENDHHMM:-}" ]; then
+  e=${ENDHHMM//:/}; en=$((10#$e)); nw=$((10#$(date -u +%H%M)))
+  [ $en -le $nw ] && en=$((en+2400))
+  rem=$(( (en/100*60 + en%100) - (nw/100*60 + nw%100) ))
+  echo "ENDHHMM=$ENDHHMM: quedan ${rem} min"
+  [ $rem -le 5 ] && { echo "END already reached, exit"; exit 0; }
+  [ $rem -lt $MAXMIN ] && MAXMIN=$rem
+fi
+
+sudo add-apt-repository -y ppa:obsproject/obs-studio > /dev/null 2>&1
+sudo apt-get update -qq
+sudo apt-get install -y -qq obs-studio xvfb ffmpeg libgl1-mesa-dri python3-websocket python3-pip curl ca-certificates nginx libnginx-mod-rtmp > /dev/null 2>&1
+pip install --break-system-packages -q yt-dlp
+
+# --- nginx: app src (fuentes internas) + app live (salida; push a Twitch si GOLIVE) ---
+# nginx SOLO local: la salida a Twitch la hace un ffmpeg relevo que se arranca/para con !on / !off
+printf 'rtmp { server { listen 1935; chunk_size 4096; application src { live on; record off; } application live { live on; record off; } } }\n' | sudo tee /etc/nginx/rtmp.conf
+grep -q 'rtmp.conf' /etc/nginx/nginx.conf || echo 'include /etc/nginx/rtmp.conf;' | sudo tee -a /etc/nginx/nginx.conf
+sudo nginx || { echo "FATAL: nginx start failed"; exit 1; }
+for n in $(seq 1 15); do ss -ltn 2>/dev/null | grep -q ':1935' && break; sleep 1; done
+ss -ltn | grep ':1935' || { echo "FATAL: port 1935 not listening"; exit 1; }
+
+# --- VOD pipeline (modo replay): descarga, remux y bucle hacia rtmp://127.0.0.1/src/vods ---
+vodloop() {
+  mkdir -p vod && cd vod
+  VODS="v2948056239 v2946352364 v2945473283"
+  rm -f *.ts list.txt
+  i=0
+  for V in $VODS; do
+    i=$((i+1))
+    f="vod$i"
+    echo "=== download $V"
+    yt-dlp -q --no-warnings -f "best[height<=720]" -o "$f.mp4" "https://www.twitch.tv/videos/${V#v}" || \
+    yt-dlp -q --no-warnings --downloader ffmpeg -f "best[height<=720]" -o "$f.mp4" "https://www.twitch.tv/videos/${V#v}" || { echo "DROP $V (download)"; continue; }
+    ffmpeg -y -loglevel error -i "$f.mp4" -c copy -bsf:v h264_mp4toannexb -bsf:a aac_adtstoasc -fflags +genpts -avoid_negative_ts make_zero "$f.ts" || { echo "DROP $V (remux)"; continue; }
+    dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f.ts" | cut -d. -f1)
+    [ "${dur:-0}" -ge 60 ] || { echo "DROP $V (dur=$dur)"; continue; }
+    rm -f "$f.mp4"
+    echo "OK $f.ts dur=${dur}s"
+    echo "file '$PWD/$f.ts'" >> list.txt
+  done
+  [ -s list.txt ] || { echo "FATAL: no VODs"; return 1; }
+  while :; do
+    ffmpeg -hide_banner -loglevel error -stats_period 30 -re -fflags +genpts -f concat -safe 0 -i list.txt \
+      -c:v libx264 -preset superfast -b:v 2500k -maxrate 2500k -bufsize 5000k \
+      -c:a aac -b:a 128k -ar 44100 -f flv rtmp://127.0.0.1/src/vods
+    echo "VOD LOOP ENDED, restarting in 5s"; sleep 5
+  done
+}
+if [ "$MODE" = replay ]; then
+  vodloop > /tmp/vodloop.log 2>&1 &
+  echo "vodloop lanzado, esperando señal..."
+  for n in $(seq 1 60); do
+    sleep 5
+    if timeout 15 ffmpeg -loglevel error -i rtmp://127.0.0.1/src/vods -frames:v 10 -f null - 2>/dev/null; then echo "VODS PROBE OK"; break; fi
+    [ "$n" = 60 ] && echo "WARN: vods aún no legibles"
+  done
+fi
+
+# --- OBS profile ---
+mkdir -p ~/.config/obs-studio/basic/scenes ~/.config/obs-studio/basic/profiles/test /tmp/rec ~/.config/obs-studio/plugin_config/obs-websocket
+echo '{"server_enabled":true,"server_port":4455,"auth_required":false,"alerts_enabled":false}' > ~/.config/obs-studio/plugin_config/obs-websocket/config.json
+cat > ~/.config/obs-studio/global.ini <<EOF
+[General]
+FirstRun=true
+BrowserHWAccel=false
+[Basic]
+Profile=test
+ProfileDir=test
+SceneCollection=test
+SceneCollectionFile=test
+EOF
+cat > ~/.config/obs-studio/basic/profiles/test/basic.ini <<EOF
+[General]
+Name=test
+[Video]
+BaseCX=1280
+BaseCY=720
+OutputCX=1280
+OutputCY=720
+FPSType=0
+FPSCommon=30
+[Output]
+Mode=Simple
+[SimpleOutput]
+FilePath=/tmp/rec
+RecFormat2=mkv
+RecQuality=Stream
+StreamEncoder=x264
+VBitrate=2500
+ABitrate=160
+Preset=superfast
+EOF
+# servicio de salida: SIEMPRE local nginx (el push a Twitch lo hace nginx)
+python3 - <<'PYSVC'
+import json,os
+json.dump({"settings":{"server":"rtmp://127.0.0.1/live","key":"main","use_auth":False},"type":"rtmp_custom"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
+print("stream service -> local nginx (push twitch:", os.environ.get("GOLIVE"),")")
+PYSVC
+python3 - <<'PY'
+import json,os
+u="https://tools.irl4.me/qlipz/topclips.html?channel=klamojino123&list=randommo&year=from2026&bg=2&fwd=nologo,new,bg=2,tr=zoom"
+marcador="https://marcador.danicoquete.workers.dev/"
+mode=os.environ.get("MODE","irl")
+def item(n,i,x=0.0,y=0.0,b=2,bx=1280.0,by=720.0):
+    return {"name":n,"id":i,"visible":True,"pos":{"x":x,"y":y},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":b,"bounds":{"x":bx,"y":by},"bounds_alignment":0,"align":5}
+def txt(n,t):
+    return {"id":"text_ft2_source_v2","name":n,"versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":t,"font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}}
+src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("PLAYER_URL1",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"rtmp://127.0.0.1/src/vods","input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
+{"id":"browser_source","name":"marcador","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":marcador,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
+txt("msg","Vuelvo enseguida"),
+txt("lowmsg","Senal baja"),
+txt("privmsg","Privacidad"),
+{"id":"color_source_v3","name":"bg","versioned_id":"color_source_v3","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"color":4278190080}},
+{"id":"scene","name":"live","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("vid",1)]}},
+{"id":"scene","name":"replay","versioned_id":"scene","enabled":True,"settings":{"id_counter":1,"items":[item("vods",1)]}},
+{"id":"scene","name":"futbol","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("marcador",2)]}},
+{"id":"scene","name":"low","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("vid",1),item("lowmsg",2,300.0,300.0,0,0.0,0.0)]}},
+{"id":"scene","name":"brb","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("brbpage",1),item("msg",2,160.0,300.0,0,0.0,0.0)]}},
+{"id":"scene","name":"privacy","versioned_id":"scene","enabled":True,"settings":{"id_counter":2,"items":[item("bg",1),item("privmsg",2,280.0,300.0,0,0.0,0.0)]}}]
+start="replay" if mode=="replay" else "live"
+sc={"current_scene":start,"current_program_scene":start,"scene_order":[{"name":"live"},{"name":"replay"},{"name":"futbol"},{"name":"low"},{"name":"brb"},{"name":"privacy"}],"name":"test","sources":src}
+json.dump(sc,open(os.path.expanduser("~/.config/obs-studio/basic/scenes/test.json"),"w"))
+print("scenes: live/replay/futbol/low/brb/privacy, start=",start)
+PY
+cat > /tmp/getscene.py <<'PY'
+import json,websocket
+try:
+    ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=5)
+    ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
+    ws.send(json.dumps({"op":6,"d":{"requestType":"GetCurrentProgramScene","requestId":"1","requestData":{}}}))
+    r=json.loads(ws.recv()); print(r["d"]["responseData"]["sceneName"])
+    ws.close()
+except Exception as e:
+    print("ERR",e)
+PY
+cat > /tmp/wscmd.py <<'PYWS'
+import json,sys,websocket
+try:
+    ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=8)
+    ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
+    rd={"inputName":sys.argv[2]} if len(sys.argv)>2 else {}
+    ws.send(json.dumps({"op":6,"d":{"requestType":sys.argv[1],"requestId":"1","requestData":rd}}))
+    r=json.loads(ws.recv()); st=r["d"].get("requestStatus",{})
+    print(sys.argv[1], "result=", st.get("result"), "code=", st.get("code"), "data=", r["d"].get("responseData"))
+    ws.close()
+except Exception as e:
+    print("ERR",e)
+PYWS
+# stats: real irl.com.de en modo irl si hay STATS_URL1; fake en replay
+cat > /tmp/stats.py <<'PY'
+from http.server import BaseHTTPRequestHandler,HTTPServer
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        try: body=open('/tmp/stat.xml','rb').read()
+        except Exception: body=b''
+        self.send_response(200); self.send_header('Content-Type','text/xml'); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self,*a): pass
+HTTPServer(('127.0.0.1',8888),H).serve_forever()
+PY
+python3 -c "
+import json,os
+stats='http://127.0.0.1:8888/stat'
+if os.environ.get('MODE')=='irl' and os.environ.get('STATS_URL1'):
+    stats=os.environ['STATS_URL1']
+cfg={
+ 'user':{'name':'test'},
+ 'switcher':{'bitrateSwitcherEnabled':True,'onlySwitchWhenStreaming':False,'instantlySwitchOnRecover':True,'autoSwitchNotification':False,'retryAttempts':3,
+   'triggers':{'low':1000,'offline':0},
+   'switchingScenes':{'normal':'live','low':'low','offline':'brb'},
+   'streamServers':[{'streamServer':{'type':'Nginx','statsUrl':stats,'application':'publish','key':'live'},'name':'main','priority':0,'enabled':True}]},
+ 'software':{'type':'Obs','host':'127.0.0.1','port':4455},
+ 'optionalScenes':{'privacy':'privacy'},
+ 'chat':{'platform':'Twitch','username':'klamojino123','admins':['klamojino123'],'ignoreUsers':[],'language':'ES','prefix':'!','enablePublicCommands':False,'enableModCommands':False,'enableAutoStopStreamOnHostOrRaid':False,'announceRaidOnAutoStop':False,'commands':{'LiveScene':{'alias':['l']},'PrivacyScene':{'alias':['p']},'Switch':{'alias':['sw']},'Bitrate':{'alias':['b']},'Fix':{'alias':['f']},'Refresh':{'alias':['r']}}},
+ 'optionalOptions':{'twitchTranscodingCheck':False,'twitchTranscodingRetries':5,'twitchTranscodingDelaySeconds':15,'offlineTimeout':None,'recordWhileStreaming':False,'switchToStartingSceneOnStreamStart':False,'switchFromStartingSceneToLiveScene':False},
+ 'logToFile': False}
+json.dump(cfg,open('/tmp/noalbs/config.json','w'),indent=1)
+print('noalbs stats source:', 'REAL' if stats!='http://127.0.0.1:8888/stat' else 'FAKE')
+"
+statxml() { printf '<rtmp><server><application><name>publish</name><live><stream><name>live</name><bw_video>%s</bw_video><meta><video><width>1280</width><height>720</height><frame_rate>30</frame_rate><codec>H264</codec></video><audio><codec>AAC</codec></audio></meta>%s</stream></live></application></server></rtmp>' "$1" "$2" > /tmp/stat.xml; }
+statxml 2500000 '<active/>'
+python3 /tmp/stats.py &
+curl -sL -o n.tgz https://github.com/NOALBS/nginx-obs-automatic-low-bitrate-switching/releases/download/v2.21.1/noalbs-v2.21.1-x86_64-unknown-linux-musl.tar.gz
+mkdir -p /tmp/noalbs && tar xzf n.tgz -C /tmp/noalbs 2>/dev/null || tar xzf n.tgz -C /tmp/noalbs --strip-components=1
+export LIBGL_ALWAYS_SOFTWARE=1
+xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startstreaming --disable-shutdown-check --disable-updater > /tmp/obs.log 2>&1 &
+echo "$(date +%s)" > /tmp/rec0
+sleep 12
+python3 /tmp/getscene.py
+cd /tmp/noalbs
+TWITCH_BOT_USERNAME=klamobot TWITCH_BOT_OAUTH="$TWITCH_BOT_OAUTH" RUST_LOG=info ./noalbs > /tmp/noalbs.log 2>&1 &
+cd /
+sleep 10
+echo "=== noalbs startup"; head -20 /tmp/noalbs.log
+echo "=== WATCH WINDOW OPEN (klamobot en chat, $(date -u)) ==="
+sleep 5; for i in 1 2 3; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done
+if [ "$GOLIVE" != "yes" ]; then
+  if timeout 20 ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -frames:v 30 -f null - 2>probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 probe.err; fi
+fi
+# --- relevo a Twitch bajo demanda (!on / !off en el chat, solo klamojino123) ---
+relay_start() {
+  [ -n "${TWITCH_STREAM_KEY:-}" ] || { echo "RELAY: sin key"; return 1; }
+  if pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY: ya activo"; return 0; fi
+  nohup ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -c copy -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
+  echo "RELAY ON $(date -u)"
+}
+relay_stop() {
+  pkill -f 'ffmpeg.*live\.twitch\.tv' && echo "RELAY OFF $(date -u)" || echo "RELAY: no estaba activo"
+}
+cat > /tmp/chatcmd.py <<'PYCHAT'
+import socket,os,time
+def run():
+    tok=os.environ.get("TWITCH_BOT_OAUTH","")
+    if not tok: print("CHATCMD: sin oauth"); return
+    while True:
+        try:
+            s=socket.create_connection(("irc.chat.twitch.tv",6697),timeout=30)
+            import ssl; s=ssl.create_default_context().wrap_socket(s,server_hostname="irc.chat.twitch.tv")
+            s.sendall(f"PASS {tok}\r\nNICK klamobot\r\nCAP REQ :twitch.tv/tags\r\nJOIN #klamojino123\r\n".encode())
+            buf=b""
+            while True:
+                d=s.recv(4096)
+                if not d: break
+                buf+=d
+                while b"\r\n" in buf:
+                    line,buf=buf.split(b"\r\n",1)
+                    line=line.decode("utf-8","replace")
+                    if line.startswith("PING"): s.sendall(b"PONG :tmi.twitch.tv\r\n"); continue
+                    if "PRIVMSG #klamojino123" not in line: continue
+                    user=line.split("!")[0].lstrip(":") if line.startswith(":") else ""
+                    msg=line.split("PRIVMSG #klamojino123 :",1)[1].strip() if "PRIVMSG #klamojino123 :" in line else ""
+                    cmd=msg.lower().split()[0] if msg else ""
+                    if user!="klamojino123": continue
+                    if cmd in ("!on","!start","!emitir"):
+                        open("/tmp/cmd_on","w").write("1"); print("CMD ON",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd in ("!off","!stop","!parar"):
+                        open("/tmp/cmd_off","w").write("1"); print("CMD OFF",time.strftime("%H:%M:%S"),flush=True)
+        except Exception as e:
+            print("CHATCMD reconectando:",e,flush=True); time.sleep(10)
+run()
+PYCHAT
+python3 /tmp/chatcmd.py > /tmp/chatcmd.log 2>&1 &
+echo "chatcmd lanzado"
+
+# --- bucle principal MAXMIN minutos con watchdog ---
+ITER=$((MAXMIN*6))
+restarted=0
+[ "$GOLIVE" = "yes" ] && touch /tmp/cmd_on
+for i in $(seq 1 $ITER); do
+  sleep 10
+  if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
+  if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
+  line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"
+  echo "$line"; echo "$line" >> /tmp/scenes.log
+  if ! pgrep -x obs > /dev/null; then
+    echo "WATCHDOG: obs caido"
+    if [ "$restarted" = 0 ]; then
+      restarted=1
+      export LIBGL_ALWAYS_SOFTWARE=1
+      xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startstreaming --disable-shutdown-check --disable-updater >> /tmp/obs.log 2>&1 &
+      echo "WATCHDOG: obs relanzado"
+    else
+      echo "FATAL: obs caido dos veces"; exit 1
+    fi
+  fi
+  if [ $((i % 18)) = 0 ]; then python3 /tmp/wscmd.py GetStreamStatus; fi
+done
+echo "=== window done $(date -u)"
+python3 /tmp/wscmd.py StopStream; sleep 8
+echo "=== noalbs log tail"; tail -40 /tmp/noalbs.log
+# --- evidencias al repo ---
+mkdir -p media
+cp /tmp/scenes.log media/cloud-scenes.txt 2>/dev/null
+cp /tmp/noalbs.log media/cloud-noalbs.log 2>/dev/null
+tail -50 /tmp/obs.log > media/cloud-obs.log 2>/dev/null
+[ -f /tmp/vodloop.log ] && tail -30 /tmp/vodloop.log > media/cloud-vodloop.log
+[ -f /tmp/chatcmd.log ] && cp /tmp/chatcmd.log media/cloud-chatcmd.log
+[ -f /tmp/relay.log ] && cp /tmp/relay.log media/cloud-relay.log
+git config user.email "bot@users.noreply.github.com"; git config user.name "klamoasistente-bot"
+git add media && git commit -qm "obs-cloud evidence $(date -u +%Y%m%d-%H%M)" && git push -q origin HEAD:main && echo "MEDIA PUSHED" || echo "MEDIA PUSH FAILED"
+# estado de emision para el sucesor
+if pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo yes > /tmp/next_golive; else echo no > /tmp/next_golive; fi
+# decision de relevo para el paso relay del workflow
+if [ -n "${ENDHHMM:-}" ]; then
+  e=${ENDHHMM//:/}; en=$((10#$e)); nw=$((10#$(date -u +%H%M)))
+  [ $en -le $nw ] && en=$((en+2400))
+  rem=$(( (en/100*60 + en%100) - (nw/100*60 + nw%100) ))
+  [ $rem -le 30 ] && touch /tmp/no_relay
+fi
+echo "=== RUN DONE $(date -u) ==="
