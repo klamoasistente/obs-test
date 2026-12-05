@@ -1,0 +1,17 @@
+
+    ███╗   ██╗ ██████╗  █████╗ ██╗     ██████╗ ███████╗
+    ████╗  ██║██╔═══██╗██╔══██╗██║     ██╔══██╗██╔════╝
+    ██╔██╗ ██║██║   ██║███████║██║     ██████╔╝███████╗
+    ██║╚██╗██║██║   ██║██╔══██║██║     ██╔══██╗╚════██║
+    ██║ ╚████║╚██████╔╝██║  ██║███████╗██████╔╝███████║
+    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚═════╝ ╚══════╝ v2.21.1
+
+[2m2026-12-05T09:35:01.740816Z[0m [32m INFO[0m [2mnoalbs::noalbs[0m[2m:[0m Loaded user: test
+[2m2026-12-05T09:35:01.740893Z[0m [32m INFO[0m [1mNOALBS[0m[1m{[0m[3muser[0m[2m=[0mtest[1m}[0m[2m:[0m [2mnoalbs::switcher[0m[2m:[0m Running switcher
+[2m2026-12-05T09:35:01.740984Z[0m [32m INFO[0m [2mnoalbs::chat::twitch[0m[2m:[0m Joining channel: klamojino123
+[2m2026-12-05T09:35:01.740963Z[0m [32m INFO[0m [1mOBS[0m[1m{[0m[3muser[0m[2m=[0mtest[1m}[0m[2m:[0m [2mnoalbs::broadcasting_software::obs_v5[0m[2m:[0m Connecting
+[2m2026-12-05T09:35:01.741003Z[0m [32m INFO[0m [1mclient_loop[0m[2m:[0m [2mtwitch_irc::client::event_loop[0m[2m:[0m Making a new pool connection, new ID is 0
+[2m2026-12-05T09:35:01.742293Z[0m [32m INFO[0m [1mOBS[0m[1m{[0m[3muser[0m[2m=[0mtest[1m}[0m[2m:[0m [2mnoalbs::broadcasting_software::obs_v5[0m[2m:[0m Connected
+[2m2026-12-05T09:35:02.125682Z[0m [32m INFO[0m [2mnoalbs::twitch_pubsub[0m[2m:[0m Connecting
+[2m2026-12-05T09:35:02.274875Z[0m [32m INFO[0m [2mnoalbs::twitch_pubsub[0m[2m:[0m Connected
+[2m2026-12-05T09:43:01.471272Z[0m [32m INFO[0m [2mnoalbs::chat::chat_handler[0m[2m:[0m [klamojino123] klamojino123 executed command: Bitrate
