@@ -83,7 +83,7 @@ fi
 cat > /tmp/pull.sh <<'PULL'
 #!/bin/bash
 while :; do
-  ffmpeg -hide_banner -loglevel error -timeout 8000000 -i "$2" -c copy -f mpegts "udp://127.0.0.1:$3?pkt_size=1316" &
+  ffmpeg -hide_banner -loglevel error -timeout 8000000 -fflags +genpts -i "$2" -c:v copy -c:a aac -b:a 128k -af aresample=async=1:first_pts=0 -f mpegts "udp://127.0.0.1:$3?pkt_size=1316" &
   echo $! > "/tmp/pull_$1.pid"
   wait $!
   echo "pull $1 caido, reintento en 3s"; sleep 3
@@ -385,7 +385,7 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
-  if [ $((i % 6)) = 3 ]; then echo "AUDIO obs-out: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 3 ]; then echo "UDP RcvbufErrors: $(awk '/^Udp: /{v=$5} END{print v}' /proc/net/snmp)"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ] && [ $i -lt 60 ]; then echo "VODLOG: $(grep -E 'LUMA|DROP|OK vod' /tmp/vodloop.log 2>/dev/null | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
