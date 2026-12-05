@@ -4,19 +4,28 @@ on:
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
-    env:
-      PLAYER_URL_PC: ${{ secrets.PLAYER_URL_PC }}
+    timeout-minutes: 8
     steps:
-      - name: diag
+      - name: chain-replica
         run: |
           set -x
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
-          U="$PLAYER_URL_PC"; HOST="${U#srt://}"; HOST="${HOST%%/*}"
-          NOSLASH="srt://${HOST}?streamid=play/live/498669834/978bbd31"
-          for V in "WITHSLASH:$U" "NOSLASH:$NOSLASH" "NOSLASHLAT:${NOSLASH}&latency=1000000"; do
-            NAME="${V%%:*}"; URL="${V#*:}"
-            echo "=== VARIANT $NAME"
-            timeout 20 ffmpeg -hide_banner -timeout 8000000 -t 4 -i "$URL" -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -E 'YAVG=|Stream #|rror|Operation|timeout' | head -6
-            echo "=== END $NAME (exit $?)"
-          done
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 > /dev/null 2>&1
+          sudo sysctl -w net.core.rmem_max=67108864 net.core.rmem_default=8388608 net.core.wmem_max=67108864 net.core.wmem_default=8388608
+          ffmpeg -hide_banner -loglevel error -re -f lavfi -i testsrc2=size=1280x720:rate=30 -re -f lavfi -i sine=frequency=440:sample_rate=48000 -c:v libx264 -preset ultrafast -b:v 3000k -g 60 -c:a aac -b:a 128k -t 60 -f mpegts "srt://127.0.0.1:19000?mode=listener&latency=1000000" &
+          sleep 3
+          ffmpeg -hide_banner -loglevel error -timeout 8000000 -i "srt://127.0.0.1:19000" -c copy -f mpegts "udp://127.0.0.1:1240?pkt_size=1316" &
+          sleep 2
+          echo "=== LEG-A: consumidor directo SRT (25s)"
+          timeout 35 ffmpeg -hide_banner -i "srt://127.0.0.1:19000" -t 25 -vn -af silencedetect=noise=-40dB:d=0.05 -f null - 2>&1 | grep -E 'silence_' | head -10
+          echo "=== LEG-A done"
+          echo "=== LEG-B: consumidor UDP (25s)"
+          timeout 35 ffmpeg -hide_banner -i "udp://127.0.0.1:1240?fifo_size=50000000&overrun_nonfatal=1&buffer_size=67108864" -t 25 -vn -af silencedetect=noise=-40dB:d=0.05 -f null - 2>&1 | grep -E 'silence_' | head -10
+          echo "=== LEG-B done"
+          timeout 35 ffmpeg -hide_banner -i "udp://127.0.0.1:1240?fifo_size=50000000&overrun_nonfatal=1&buffer_size=67108864" -t 25 -vn -f s16le -ac 1 -ar 48000 /tmp/a.raw 2>/dev/null
+          python3 - <<'PY'
+          import hashlib
+          d=open('/tmp/a.raw','rb').read(); B=2048
+          h=[hashlib.md5(d[i:i+B]).digest() for i in range(0,len(d)-B,B)]
+          dup=sum(1 for a,b in zip(h,h[1:]) if a==b)
+          print(f"DUPCHECK blocks={len(h)} dup={dup} ({100*dup/max(1,len(h)):.2f}%)")
+          PY
