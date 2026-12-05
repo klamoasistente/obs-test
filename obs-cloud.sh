@@ -164,6 +164,7 @@ except Exception as e:
     print("ERR",e)
 PYWS
 # stats: real irl.com.de en modo irl si hay STATS_URL1; fake en replay
+mkdir -p /tmp/noalbs
 cat > /tmp/stats.py <<'PY'
 from http.server import BaseHTTPRequestHandler,HTTPServer
 class H(BaseHTTPRequestHandler):
@@ -197,7 +198,10 @@ statxml() { printf '<rtmp><server><application><name>publish</name><live><stream
 statxml 2500000 '<active/>'
 python3 /tmp/stats.py &
 curl -sL -o n.tgz https://github.com/NOALBS/nginx-obs-automatic-low-bitrate-switching/releases/download/v2.21.1/noalbs-v2.21.1-x86_64-unknown-linux-musl.tar.gz
-mkdir -p /tmp/noalbs && tar xzf n.tgz -C /tmp/noalbs 2>/dev/null || tar xzf n.tgz -C /tmp/noalbs --strip-components=1
+tar xzf n.tgz -C /tmp/noalbs 2>/dev/null || tar xzf n.tgz -C /tmp/noalbs --strip-components=1
+BIN=$(find /tmp/noalbs -name noalbs -type f | head -1)
+[ -n "$BIN" ] && cp "$BIN" /tmp/noalbs/noalbs && chmod +x /tmp/noalbs/noalbs
+[ -x /tmp/noalbs/noalbs ] || { echo "FATAL: noalbs binary missing"; exit 1; }
 export LIBGL_ALWAYS_SOFTWARE=1
 xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startstreaming --disable-shutdown-check --disable-updater > /tmp/obs.log 2>&1 &
 echo "$(date +%s)" > /tmp/rec0
@@ -211,7 +215,7 @@ echo "=== noalbs startup"; head -20 /tmp/noalbs.log
 echo "=== WATCH WINDOW OPEN (klamobot en chat, $(date -u)) ==="
 sleep 5; for i in 1 2 3; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done
 if [ "$GOLIVE" != "yes" ]; then
-  if timeout 20 ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -frames:v 30 -f null - 2>probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 probe.err; fi
+  if timeout 20 ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -frames:v 30 -f null - 2>/tmp/probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 /tmp/probe.err; fi
 fi
 # --- relevo a Twitch bajo demanda (!on / !off en el chat, solo klamojino123) ---
 relay_start() {
