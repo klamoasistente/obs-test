@@ -239,6 +239,7 @@ def run():
         try:
             s=socket.create_connection(("irc.chat.twitch.tv",6697),timeout=30)
             import ssl; s=ssl.create_default_context().wrap_socket(s,server_hostname="irc.chat.twitch.tv")
+            s.settimeout(None); print("CHATCMD conectado",time.strftime("%H:%M:%S"),flush=True)
             s.sendall(f"PASS {tok}\r\nNICK klamobot\r\nCAP REQ :twitch.tv/tags\r\nJOIN #klamojino123\r\n".encode())
             buf=b""
             while True:
@@ -249,15 +250,21 @@ def run():
                     line,buf=buf.split(b"\r\n",1)
                     line=line.decode("utf-8","replace")
                     if line.startswith("PING"): s.sendall(b"PONG :tmi.twitch.tv\r\n"); continue
-                    if "PRIVMSG #klamojino123" not in line: continue
+                    if "PRIVMSG #klamojino123" not in line:
+                        if " NOTICE " in line or " 001 " in line or " JOIN " in line or "RECONNECT" in line: print("IRC:",line[-120:],flush=True)
+                        continue
                     import re
                     m=re.search(r":([A-Za-z0-9_]+)!\1@",line)
                     user=m.group(1) if m else ""
                     msg=line.split("PRIVMSG #klamojino123 :",1)[1].strip() if "PRIVMSG #klamojino123 :" in line else ""
                     cmd=msg.lower().split()[0] if msg else ""
+                    if msg.startswith("!"): print("MSG de",user,":",msg[:40],flush=True)
                     if user!="klamojino123": continue
                     def say(m):
                         s.sendall(f"PRIVMSG #klamojino123 :{m}\r\n".encode())
+                    if cmd in ("!on","!start","!emitir","!off","!stop","!parar","!rerun","!irl"):
+                        try: say("klamobot: "+cmd+" recibido")
+                        except Exception as e: print("say fallo",e,flush=True)
                     if cmd in ("!on","!start","!emitir"):
                         open("/tmp/cmd_on","w").write("1"); print("CMD ON",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd in ("!off","!stop","!parar"):
@@ -286,6 +293,7 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
+  if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
