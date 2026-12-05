@@ -262,6 +262,11 @@ def run():
                         open("/tmp/cmd_on","w").write("1"); print("CMD ON",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd in ("!off","!stop","!parar"):
                         open("/tmp/cmd_off","w").write("1"); print("CMD OFF",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd=="!irl":
+                        if len(msg.lower().split())>1 and msg.lower().split()[1]=="off":
+                            open("/tmp/cmd_irl_off","w").write("1"); print("CMD IRL OFF",time.strftime("%H:%M:%S"),flush=True)
+                        else:
+                            open("/tmp/cmd_irl_on","w").write("1"); print("CMD IRL ON",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd=="!rerun":
                         if len(msg.lower().split())>1 and msg.lower().split()[1]=="off":
                             open("/tmp/cmd_rerun_off","w").write("1"); print("CMD RERUN OFF",time.strftime("%H:%M:%S"),flush=True)
@@ -284,6 +289,17 @@ for i in $(seq 1 $ITER); do
   if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ')"; fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
+  if [ -f /tmp/cmd_irl_on ]; then
+    rm -f /tmp/cmd_irl_on
+    python3 /tmp/wscmd.py SetCurrentProgramScene live sceneName
+    relay_start
+    echo "IRL ON (escena live + relevo)"
+  fi
+  if [ -f /tmp/cmd_irl_off ]; then
+    rm -f /tmp/cmd_irl_off
+    relay_stop
+    echo "IRL OFF (relevo off)"
+  fi
   if [ -f /tmp/cmd_rerun_on ]; then
     rm -f /tmp/cmd_rerun_on
     python3 /tmp/wscmd.py SetCurrentProgramScene replay sceneName
