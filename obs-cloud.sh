@@ -189,8 +189,6 @@ PY
 python3 -c "
 import json,os
 stats='http://127.0.0.1:8888/stat'
-if os.environ.get('STATS_URL1'):
-    stats=os.environ['STATS_URL1']
 cfg={
  'user':{'name':'test'},
  'switcher':{'bitrateSwitcherEnabled':True,'onlySwitchWhenStreaming':False,'instantlySwitchOnRecover':True,'autoSwitchNotification':False,'retryAttempts':3,
@@ -206,7 +204,31 @@ json.dump(cfg,open('/tmp/noalbs/config.json','w'),indent=1)
 print('noalbs stats source:', 'REAL' if stats!='http://127.0.0.1:8888/stat' else 'FAKE')
 "
 statxml() { printf '<rtmp><server><application><name>publish</name><live><stream><name>live</name><bw_video>%s</bw_video><meta><video><width>1280</width><height>720</height><frame_rate>30</frame_rate><codec>H264</codec></video><audio><codec>AAC</codec></audio></meta>%s</stream></live></application></server></rtmp>' "$1" "$2" > /tmp/stat.xml; }
-statxml 2500000 '<active/>'
+statxml 0 ''
+cat > /tmp/statpoll.py <<'PYPOLL'
+import json,os,time,urllib.request,re
+url=os.environ.get('STATS_URL1','')
+def xml(bw,extra):
+    return '<rtmp><server><application><name>publish</name><live><stream><name>live</name><bw_video>%d</bw_video><meta><video><width>1280</width><height>720</height><frame_rate>30</frame_rate><codec>H264</codec></video><audio><codec>AAC</codec></audio></meta>%s</stream></live></application></server></rtmp>' % (bw,extra)
+while True:
+    bw=0; extra=''
+    if url:
+        try:
+            body=urllib.request.urlopen(url,timeout=5).read().decode('utf-8','replace')
+            if body.lstrip().startswith('{'):
+                d=json.loads(body); p=d.get('publisher') or {}
+                bw=int(float(p.get('bitrate') or 0)*1000)
+            elif '<rtmp' in body:
+                m=re.search(r'<bw_video>(\d+)</bw_video>',body)
+                bw=int(m.group(1)) if m else 0
+            if bw>0: extra='<active/>'
+        except Exception as e:
+            print('statpoll err',e,flush=True)
+    open('/tmp/pc_bitrate','w').write(str(bw))
+    open('/tmp/stat.xml','w').write(xml(bw,extra))
+    time.sleep(3)
+PYPOLL
+python3 /tmp/statpoll.py > /tmp/statpoll.log 2>&1 &
 python3 /tmp/stats.py &
 curl -sL -o n.tgz https://github.com/NOALBS/nginx-obs-automatic-low-bitrate-switching/releases/download/v2.21.1/noalbs-v2.21.1-x86_64-unknown-linux-musl.tar.gz
 tar xzf n.tgz -C /tmp/noalbs 2>/dev/null || tar xzf n.tgz -C /tmp/noalbs --strip-components=1
@@ -352,6 +374,14 @@ for i in $(seq 1 $ITER); do
     relay_stop
     python3 /tmp/wscmd.py SetCurrentProgramScene live sceneName
     echo "RERUN OFF (relevo off + escena live)"
+  fi
+  PB=$(cat /tmp/pc_bitrate 2>/dev/null || echo 0)
+  if [ "${PB:-0}" -ge 1000000 ] 2>/dev/null; then
+    CURS=$(python3 /tmp/getscene.py 2>/dev/null)
+    if [ "$CURS" = "replay" ] || [ "$CURS" = "starting" ]; then
+      python3 /tmp/wscmd.py SetCurrentProgramScene live sceneName
+      echo "AUTO: PC con senal ($PB bps), $CURS -> live"
+    fi
   fi
   line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"
   echo "$line"; echo "$line" >> /tmp/scenes.log
