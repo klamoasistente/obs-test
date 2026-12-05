@@ -119,16 +119,16 @@ sleep 10
 echo "=== noalbs startup"; head -30 /tmp/noalbs.log
 phase() { echo "--- phase $1"; for i in 1 2 3 4 5 6; do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done; top -b -n1 | head -12 | tail -5; }
 echo "=== WATCH WINDOW OPEN (Daniel can type commands in Twitch chat now)"
-for i in $(seq 1 42); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
+for i in $(seq 1 60); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
 top -b -n1 | head -12 | tail -5
 echo "=== noalbs log tail"; tail -60 /tmp/noalbs.log
 python3 - <<'PYN3'
 import subprocess, os
 rec0 = int(open('/tmp/rec0').read().strip())
 rows = [l.split() for l in open('/tmp/scenes.log')]
-F = sorted(subprocess.run(['ls','/tmp/rec'],capture_output=True,text=True).stdout.split())
-mkvs = [f for f in F if f.endswith('.mkv')]
-mkv = '/tmp/rec/' + mkvs[0]
+mkvs = sorted(f for f in os.listdir('/tmp/rec') if f.endswith('.mkv'))
+print('mkvs found:', mkvs)
+mkv = '/tmp/rec/' + mkvs[-1]
 os.makedirs('/tmp/obsmedia', exist_ok=True)
 changes = []
 prev = None
@@ -148,6 +148,7 @@ if len(changes) >= 2:
     print('clip at', off)
 PYN3
 ls -la /tmp/obsmedia
+cd "$GITHUB_WORKSPACE" || exit 1
 mkdir -p media
 cp /tmp/obsmedia/* media/ 2>/dev/null
 cp /tmp/scenes.log media/chat-scenes.txt 2>/dev/null
