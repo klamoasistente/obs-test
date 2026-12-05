@@ -9,6 +9,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     timeout-minutes: 25
     env:
       TWITCH_BOT_OAUTH: ${{ secrets.TWITCH_BOT_OAUTH }}
