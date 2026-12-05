@@ -222,10 +222,12 @@ fi
 relay_start() {
   [ -n "${TWITCH_STREAM_KEY:-}" ] || { echo "RELAY: sin key"; return 1; }
   if pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY: ya activo"; return 0; fi
-  nohup ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -c copy -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
+  touch /tmp/relay_want
+  nohup ffmpeg -loglevel warning -i rtmp://127.0.0.1/live/main -c copy -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
   echo "RELAY ON $(date -u)"
 }
 relay_stop() {
+  rm -f /tmp/relay_want
   pkill -f 'ffmpeg.*live\.twitch\.tv' && echo "RELAY OFF $(date -u)" || echo "RELAY: no estaba activo"
 }
 cat > /tmp/chatcmd.py <<'PYCHAT'
@@ -278,6 +280,8 @@ restarted=0
 [ "$GOLIVE" = "yes" ] && touch /tmp/cmd_on
 for i in $(seq 1 $ITER); do
   sleep 10
+  if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
+  if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ')"; fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
   if [ -f /tmp/cmd_rerun_on ]; then
