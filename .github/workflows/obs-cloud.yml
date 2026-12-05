@@ -1,23 +1,6 @@
 name: obs-cloud
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: 'irl (SRT PC Stream 1) o replay (bucle VODs)'
-        required: true
-        default: 'replay'
-      golive:
-        description: 'empujar a Twitch (yes/no)'
-        required: true
-        default: 'no'
-      endhhmm:
-        description: 'hora fin UTC HHMM opcional (sin relevo despues)'
-        required: false
-        default: ''
-      maxmin:
-        description: 'minutos de ventana (def 345)'
-        required: false
-        default: '345'
 jobs:
   run:
     runs-on: ubuntu-24.04
@@ -30,12 +13,15 @@ jobs:
       TWITCH_STREAM_KEY: ${{ secrets.TWITCH_STREAM_KEY }}
       PLAYER_URL1: ${{ secrets.PLAYER_URL1 }}
       STATS_URL1: ${{ secrets.STATS_URL1 }}
-      MODE: ${{ inputs.mode }}
-      GOLIVE: ${{ inputs.golive }}
-      ENDHHMM: ${{ inputs.endhhmm }}
-      MAXMIN: ${{ inputs.maxmin }}
     steps:
       - uses: actions/checkout@v4
+      - name: config desde launch.json
+        run: |
+          echo "MODE=$(jq -r .mode launch.json)" >> $GITHUB_ENV
+          echo "GOLIVE=$(jq -r .golive launch.json)" >> $GITHUB_ENV
+          echo "ENDHHMM=$(jq -r .endhhmm launch.json)" >> $GITHUB_ENV
+          echo "MAXMIN=$(jq -r .maxmin launch.json)" >> $GITHUB_ENV
+          cat launch.json
       - run: bash obs-cloud.sh
       - name: relay
         if: always()
@@ -45,7 +31,11 @@ jobs:
           if [ -f /tmp/no_relay ]; then echo "END reached, no relay"; exit 0; fi
           NG=$(cat /tmp/next_golive 2>/dev/null || echo no)
           echo "next golive=$NG"
+          git config user.email "bot@users.noreply.github.com"; git config user.name "klamoasistente-bot"
+          jq --arg g "$NG" '.golive=$g' launch.json > /tmp/launch.json && mv /tmp/launch.json launch.json
+          git add launch.json
+          git commit -qm "launch: golive=$NG" && git push -q origin HEAD:main && echo "LAUNCH PUSHED" || echo "launch push skipped"
           curl -s -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
             https://api.github.com/repos/${{ github.repository }}/actions/workflows/obs-cloud.yml/dispatches \
-            -d "{\"ref\":\"main\",\"inputs\":{\"mode\":\"${{ inputs.mode }}\",\"golive\":\"$NG\",\"endhhmm\":\"${{ inputs.endhhmm }}\",\"maxmin\":\"${{ inputs.maxmin }}\"}}" \
+            -d '{"ref":"main"}' \
             && echo RELAY-DISPATCHED
