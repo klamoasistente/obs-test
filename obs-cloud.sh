@@ -339,6 +339,12 @@ for i in $(seq 1 $ITER); do
     fi
   fi
   if [ $((i % 18)) = 0 ]; then python3 /tmp/wscmd.py GetStreamStatus; fi
+  if [ $((i % 3)) = 1 ] && pgrep -x obs > /dev/null && [ $i -gt 12 ]; then
+    if python3 /tmp/wscmd.py GetStreamStatus | grep -q "'outputActive': False"; then
+      echo "WATCHDOG: salida de OBS parada (p.ej. !stop de NOALBS), reiniciando OBS con --startstreaming"
+      pkill -x obs; sleep 3; restarted=0
+    fi
+  fi
 done
 echo "=== window done $(date -u)"
 python3 /tmp/wscmd.py StopStream; sleep 8
