@@ -37,7 +37,7 @@ ss -ltn | grep ':1935' || { echo "FATAL: port 1935 not listening"; exit 1; }
 # --- VOD pipeline (modo replay): descarga, remux y bucle hacia rtmp://127.0.0.1/src/vods ---
 vodloop() {
   mkdir -p vod && cd vod
-  VODS="v2948056239 v2946352364 v2945473283"
+  VODS="v2946352364 v2945473283 v2948056239"
   rm -f *.ts list.txt
   i=0
   for V in $VODS; do
@@ -293,6 +293,7 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
+  if [ $((i % 6)) = 3 ]; then echo "AUDIO src: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/src/vods -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
