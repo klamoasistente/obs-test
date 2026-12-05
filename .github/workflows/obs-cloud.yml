@@ -1,0 +1,51 @@
+name: obs-cloud
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'irl (SRT PC Stream 1) o replay (bucle VODs)'
+        required: true
+        default: 'replay'
+      golive:
+        description: 'empujar a Twitch (yes/no)'
+        required: true
+        default: 'no'
+      endhhmm:
+        description: 'hora fin UTC HHMM opcional (sin relevo despues)'
+        required: false
+        default: ''
+      maxmin:
+        description: 'minutos de ventana (def 345)'
+        required: false
+        default: '345'
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: write
+      actions: write
+    env:
+      TWITCH_BOT_OAUTH: ${{ secrets.TWITCH_BOT_OAUTH }}
+      TWITCH_STREAM_KEY: ${{ secrets.TWITCH_STREAM_KEY }}
+      PLAYER_URL1: ${{ secrets.PLAYER_URL1 }}
+      STATS_URL1: ${{ secrets.STATS_URL1 }}
+      MODE: ${{ inputs.mode }}
+      GOLIVE: ${{ inputs.golive }}
+      ENDHHMM: ${{ inputs.endhhmm }}
+      MAXMIN: ${{ inputs.maxmin }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash obs-cloud.sh
+      - name: relay
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f /tmp/no_relay ]; then echo "END reached, no relay"; exit 0; fi
+          NG=$(cat /tmp/next_golive 2>/dev/null || echo no)
+          echo "next golive=$NG"
+          curl -s -X POST -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/${{ github.repository }}/actions/workflows/obs-cloud.yml/dispatches \
+            -d "{\"ref\":\"main\",\"inputs\":{\"mode\":\"${{ inputs.mode }}\",\"golive\":\"$NG\",\"endhhmm\":\"${{ inputs.endhhmm }}\",\"maxmin\":\"${{ inputs.maxmin }}\"}}" \
+            && echo RELAY-DISPATCHED
