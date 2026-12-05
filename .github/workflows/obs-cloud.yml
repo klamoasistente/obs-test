@@ -17,6 +17,8 @@ jobs:
       STATS_URL_PC: ${{ secrets.STATS_URL_PC }}
       SE_OVERLAY_URL: ${{ secrets.SE_OVERLAY_URL }}
       SE_LIVE_URL: ${{ secrets.SE_LIVE_URL }}
+      PLAYER_URL_MOB: ${{ secrets.PLAYER_URL_MOB }}
+      STATS_URL_MOB: ${{ secrets.STATS_URL_MOB }}
     steps:
       - uses: actions/checkout@v4
       - name: config desde launch.json
