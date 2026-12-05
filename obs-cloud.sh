@@ -68,11 +68,11 @@ vodloop() {
 }
 if [ "$MODE" = replay ]; then
   vodloop > /tmp/vodloop.log 2>&1 &
-  echo "vodloop lanzado, esperando señal..."
+  echo "vodloop lanzado, esperando seÃ±al..."
   for n in $(seq 1 60); do
     sleep 5
     if timeout 15 ffmpeg -loglevel error -i rtmp://127.0.0.1/src/vods -frames:v 10 -f null - 2>/dev/null; then echo "VODS PROBE OK"; break; fi
-    [ "$n" = 60 ] && echo "WARN: vods aún no legibles"
+    [ "$n" = 60 ] && echo "WARN: vods aÃºn no legibles"
   done
 fi
 
@@ -189,13 +189,13 @@ PY
 python3 -c "
 import json,os
 stats='http://127.0.0.1:8888/stat'
-if os.environ.get('MODE')=='irl' and os.environ.get('STATS_URL1'):
+if os.environ.get('STATS_URL1'):
     stats=os.environ['STATS_URL1']
 cfg={
  'user':{'name':'test'},
  'switcher':{'bitrateSwitcherEnabled':True,'onlySwitchWhenStreaming':False,'instantlySwitchOnRecover':True,'autoSwitchNotification':False,'retryAttempts':3,
    'triggers':{'low':1000,'offline':0},
-   'switchingScenes':{'normal':'live','low':'low','offline':'brb'},
+   'switchingScenes':{'normal':'live','low':'low','offline':'replay'},
    'streamServers':[{'streamServer':{'type':'Nginx','statsUrl':stats,'application':'publish','key':'live'},'name':'main','priority':0,'enabled':True}]},
  'software':{'type':'Obs','host':'127.0.0.1','port':4455},
  'optionalScenes':{'privacy':'privacy'},
