@@ -187,7 +187,7 @@ cfg={
    'streamServers':[{'streamServer':{'type':'Nginx','statsUrl':stats,'application':'publish','key':'live'},'name':'main','priority':0,'enabled':True}]},
  'software':{'type':'Obs','host':'127.0.0.1','port':4455},
  'optionalScenes':{'privacy':'privacy'},
- 'chat':{'platform':'Twitch','username':'klamojino123','admins':['klamojino123'],'ignoreUsers':[],'language':'ES','prefix':'!','enablePublicCommands':False,'enableModCommands':False,'enableAutoStopStreamOnHostOrRaid':False,'announceRaidOnAutoStop':False,'commands':{'LiveScene':{'alias':['l']},'PrivacyScene':{'alias':['p']},'Switch':{'alias':['sw']},'Bitrate':{'alias':['b']},'Fix':{'alias':['f']},'Refresh':{'alias':['r']}}},
+ 'chat':{'platform':'Twitch','username':'klamojino123','admins':['klamojino123'],'ignoreUsers':[],'language':'ES','prefix':'!','enablePublicCommands':False,'enableModCommands':False,'enableAutoStopStreamOnHostOrRaid':False,'announceRaidOnAutoStop':False,'commands':{'LiveScene':{'alias':['l']},'PrivacyScene':{'alias':['p']},'Switch':{'alias':['sw']},'Bitrate':{'alias':['b']},'Fix':{'alias':['f']},'Refresh':{'alias':['r']},'StartStream':{'alias':['nstart']},'StopStream':{'alias':['nstop']}}},
  'optionalOptions':{'twitchTranscodingCheck':False,'twitchTranscodingRetries':5,'twitchTranscodingDelaySeconds':15,'offlineTimeout':None,'recordWhileStreaming':False,'switchToStartingSceneOnStreamStart':False,'switchFromStartingSceneToLiveScene':False},
  'logToFile': False}
 json.dump(cfg,open('/tmp/noalbs/config.json','w'),indent=1)
