@@ -1,6 +1,6 @@
 {
   "mode": "replay",
-  "golive": "no",
+  "golive": "yes",
   "endhhmm": "",
   "maxmin": "345"
 }
