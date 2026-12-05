@@ -28,7 +28,7 @@ jobs:
           cat launch.json
       - run: bash obs-cloud.sh
       - name: relay
-        if: always()
+        if: ${{ always() && !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
