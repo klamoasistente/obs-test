@@ -1,0 +1,28 @@
+name: srt-diag2
+on:
+  workflow_dispatch:
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PLAYER_URL_PC: ${{ secrets.PLAYER_URL_PC }}
+    steps:
+      - name: live-srt-audio
+        run: |
+          set -x
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3 > /dev/null 2>&1
+          echo "=== LEG-C: SRT crudo de Daniel (25s) silencedetect"
+          timeout 40 ffmpeg -hide_banner -timeout 8000000 -i "$PLAYER_URL_PC" -t 25 -vn -af silencedetect=noise=-40dB:d=0.05 -f null - 2>&1 | grep -E 'silence_|Duration|Stream #' | head -15
+          echo "=== LEG-C done"
+          timeout 40 ffmpeg -hide_banner -timeout 8000000 -i "$PLAYER_URL_PC" -t 25 -vn -f s16le -ac 1 -ar 48000 /tmp/c.raw 2>/dev/null
+          ls -la /tmp/c.raw
+          python3 - <<'PY'
+          import hashlib
+          d=open('/tmp/c.raw','rb').read(); B=2048
+          h=[hashlib.md5(d[i:i+B]).digest() for i in range(0,len(d)-B,B)]
+          dup=sum(1 for a,b in zip(h,h[1:]) if a==b)
+          exp=int(25*48000*2/B)
+          print(f"DUPCHECK blocks={len(h)} (esperados~{exp}) dup={dup} ({100*dup/max(1,len(h)):.2f}%)")
+          # perdida de muestras: si la cadena pierde tiempo real, blocks < exp
+          PY
