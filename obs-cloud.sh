@@ -7,6 +7,8 @@
 set -u
 [ -n "${PLAYER_URL_PC:-}" ] && export PLAYER_URL1="$PLAYER_URL_PC"
 [ -n "${STATS_URL_PC:-}" ] && export STATS_URL1="$STATS_URL_PC"
+case "${PLAYER_URL1:-}" in *://*|"") ;; *) export PLAYER_URL1="srt://$PLAYER_URL1"; echo "PLAYER_URL1 sin esquema, asumo srt://";; esac
+case "${PLAYER_URL_MOB:-}" in *://*|"") ;; *) export PLAYER_URL_MOB="srt://$PLAYER_URL_MOB"; echo "PLAYER_URL_MOB sin esquema, asumo srt://";; esac
 MODE="${MODE:-irl}"
 GOLIVE="${GOLIVE:-no}"
 MAXMIN="${MAXMIN:-345}"
@@ -76,6 +78,31 @@ if [ "$MODE" = replay ]; then
   done
 fi
 
+# --- fuentes SRT -> RTMP local (el Media Source de OBS no decodifica SRT de IRL4.me) ---
+cat > /tmp/pull.sh <<'PULL'
+#!/bin/bash
+while :; do
+  ffmpeg -hide_banner -loglevel error -i "$2" -c copy -f flv "rtmp://127.0.0.1/src/$1" &
+  echo $! > "/tmp/pull_$1.pid"
+  wait $!
+  echo "pull $1 caido, reintento en 3s"; sleep 3
+done
+PULL
+chmod +x /tmp/pull.sh
+VID_INPUT="${PLAYER_URL1:-}"
+if [ "${PLAYER_URL1:-}" != "" ] && [ "${PLAYER_URL1#srt://}" != "$PLAYER_URL1" ]; then
+  VID_INPUT="rtmp://127.0.0.1/src/pc"
+  nohup /tmp/pull.sh pc "$PLAYER_URL1" > /tmp/pull_pc.log 2>&1 &
+  echo "SRT->RTMP PC -> $VID_INPUT"
+fi
+VID2_INPUT="${PLAYER_URL_MOB:-}"
+if [ -n "${PLAYER_URL_MOB:-}" ] && [ "${PLAYER_URL_MOB#srt://}" != "$PLAYER_URL_MOB" ]; then
+  VID2_INPUT="rtmp://127.0.0.1/src/mob"
+  nohup /tmp/pull.sh mob "$PLAYER_URL_MOB" > /tmp/pull_mob.log 2>&1 &
+  echo "SRT->RTMP movil -> $VID2_INPUT"
+fi
+export VID_INPUT VID2_INPUT
+
 # --- OBS profile ---
 mkdir -p ~/.config/obs-studio/basic/scenes ~/.config/obs-studio/basic/profiles/test /tmp/rec ~/.config/obs-studio/plugin_config/obs-websocket
 echo '{"server_enabled":true,"server_port":4455,"auth_required":false,"alerts_enabled":false}' > ~/.config/obs-studio/plugin_config/obs-websocket/config.json
@@ -125,9 +152,9 @@ def item(n,i,x=0.0,y=0.0,b=2,bx=1280.0,by=720.0):
     return {"name":n,"id":i,"visible":True,"pos":{"x":x,"y":y},"scale":{"x":1.0,"y":1.0},"rot":0.0,"bounds_type":b,"bounds":{"x":bx,"y":by},"bounds_alignment":0,"align":5}
 def txt(n,t):
     return {"id":"text_ft2_source_v2","name":n,"versioned_id":"text_ft2_source_v2","enabled":True,"volume":1.0,"muted":False,"mixers":0,"settings":{"text":t,"font":{"face":"DejaVu Sans","size":96,"style":"Bold","flags":1},"color1":4294967295,"color2":4294967295,"outline":True}}
-src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("PLAYER_URL1",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+src=[{"id":"ffmpeg_source","name":"vid","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID_INPUT") or os.environ.get("PLAYER_URL1",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"ffmpeg_source","name":"vods","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":"rtmp://127.0.0.1/src/vods","input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
-{"id":"ffmpeg_source","name":"vid2","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("PLAYER_URL_MOB",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
+{"id":"ffmpeg_source","name":"vid2","versioned_id":"ffmpeg_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":False,"input":os.environ.get("VID2_INPUT") or os.environ.get("PLAYER_URL_MOB",""),"input_format":"","buffering_mb":4,"close_when_inactive":False,"restart_on_activate":False,"reconnect_delay_sec":3}},
 {"id":"browser_source","name":"brbpage","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":u,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
 {"id":"browser_source","name":"marcador","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"url":marcador,"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":True,"restart_when_active":False}},
 {"id":"browser_source","name":"startingpg","versioned_id":"browser_source","enabled":True,"volume":1.0,"muted":False,"mixers":255,"settings":{"is_local_file":True,"local_file":os.path.join(os.environ.get("GITHUB_WORKSPACE","/tmp"),"starting.html"),"width":1280,"height":720,"fps":30,"reroute_audio":True,"shutdown":False,"restart_when_active":False}},
@@ -176,6 +203,24 @@ try:
 except Exception as e:
     print("ERR",e)
 PYWS
+cat > /tmp/refreshsrc.py <<'PYR'
+import json,os,sys,websocket,time
+name=sys.argv[1]
+env="VID_INPUT" if name=="vid" else "VID2_INPUT"
+inp=os.environ.get(env,"")
+try:
+    ws=websocket.create_connection("ws://127.0.0.1:4455",timeout=8)
+    ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
+    def req(i,rd):
+        ws.send(json.dumps({"op":6,"d":{"requestType":"SetInputSettings","requestId":str(i),"requestData":rd}})); return ws.recv()
+    req(1,{"inputName":name,"inputSettings":{"input":""},"overlay":True})
+    time.sleep(1)
+    req(2,{"inputName":name,"inputSettings":{"input":inp},"overlay":True})
+    print("REFRESH SRC",name,"->",inp[:40],flush=True)
+    ws.close()
+except Exception as e:
+    print("REFRESH ERR",e,flush=True)
+PYR
 # stats: real irl.com.de en modo irl si hay STATS_URL1; fake en replay
 mkdir -p /tmp/noalbs
 cat > /tmp/stats.py <<'PY'
@@ -300,7 +345,7 @@ def run():
                     if user!="klamojino123": continue
                     def say(m):
                         s.sendall(f"PRIVMSG #klamojino123 :{m}\r\n".encode())
-                    if cmd in ("!on","!start","!emitir","!off","!stop","!parar","!rerun","!irl","!pc","!starting"):
+                    if cmd in ("!on","!start","!emitir","!off","!stop","!parar","!rerun","!irl","!pc","!starting","!refresh","!refresco"):
                         try: say("klamobot: "+cmd+" recibido")
                         except Exception as e: print("say fallo",e,flush=True)
                     if cmd in ("!on","!emitir"):
@@ -318,6 +363,8 @@ def run():
                             open("/tmp/cmd_irl_off","w").write("1"); print("CMD IRL OFF",time.strftime("%H:%M:%S"),flush=True)
                         else:
                             open("/tmp/cmd_irl_on","w").write("1"); print("CMD IRL ON",time.strftime("%H:%M:%S"),flush=True)
+                    elif cmd in ("!refresh","!refresco"):
+                        open("/tmp/cmd_refresh","w").write("1"); print("CMD REFRESH",time.strftime("%H:%M:%S"),flush=True)
                     elif cmd=="!rerun":
                         if len(msg.lower().split())>1 and msg.lower().split()[1]=="off":
                             open("/tmp/cmd_rerun_off","w").write("1"); print("CMD RERUN OFF",time.strftime("%H:%M:%S"),flush=True)
@@ -353,6 +400,15 @@ for i in $(seq 1 $ITER); do
     python3 /tmp/wscmd.py SetCurrentProgramScene pc sceneName
     relay_start
     echo "PC ON (escena pc + relevo)"
+  fi
+  if [ -f /tmp/cmd_refresh ]; then
+    rm -f /tmp/cmd_refresh
+    kill "$(cat /tmp/pull_pc.pid 2>/dev/null)" 2>/dev/null
+    [ -n "${PLAYER_URL_MOB:-}" ] && kill "$(cat /tmp/pull_mob.pid 2>/dev/null)" 2>/dev/null
+    sleep 2
+    python3 /tmp/refreshsrc.py vid
+    [ -n "${PLAYER_URL_MOB:-}" ] && python3 /tmp/refreshsrc.py vid2
+    echo "REFRESH: fuentes PC/movil recargadas"
   fi
   if [ -f /tmp/cmd_starting ]; then
     rm -f /tmp/cmd_starting
