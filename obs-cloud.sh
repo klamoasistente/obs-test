@@ -226,7 +226,7 @@ echo "=== noalbs startup"; head -20 /tmp/noalbs.log
 echo "=== WATCH WINDOW OPEN (klamobot en chat, $(date -u)) ==="
 sleep 5; for i in 1 2 3; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done
 if [ "$GOLIVE" != "yes" ]; then
-  if timeout 20 ffmpeg -loglevel error -i rtmp://127.0.0.1/live/main -frames:v 30 -f null - 2>/tmp/probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 /tmp/probe.err; fi
+  if timeout 20 ffmpeg -rtmp_live live -loglevel error -i rtmp://127.0.0.1/live/main -frames:v 30 -f null - 2>/tmp/probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 /tmp/probe.err; fi
 fi
 # --- relevo a Twitch bajo demanda (!on / !off en el chat, solo klamojino123) ---
 relay_start() {
@@ -307,9 +307,9 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
-  if [ $((i % 6)) = 3 ]; then echo "AUDIO src: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/src/vods -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 3 ]; then echo "AUDIO src: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/src/vods -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 4 ] && [ $i -lt 60 ]; then echo "VODLOG: $(grep -E 'LUMA|DROP|OK vod' /tmp/vodloop.log 2>/dev/null | tr '\n' ' ')"; fi
-  if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -rtmp_live live -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -6 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/relay_want ] && [ -f /tmp/relay_t0 ] && pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null && [ $(( $(date +%s) - $(cat /tmp/relay_t0) )) -gt 45 ]; then
