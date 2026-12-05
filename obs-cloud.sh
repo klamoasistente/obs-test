@@ -223,7 +223,7 @@ relay_start() {
   [ -n "${TWITCH_STREAM_KEY:-}" ] || { echo "RELAY: sin key"; return 1; }
   if pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY: ya activo"; return 0; fi
   touch /tmp/relay_want
-  nohup ffmpeg -loglevel warning -i rtmp://127.0.0.1/live/main -c copy -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
+  nohup ffmpeg -loglevel warning -progress /tmp/relay.prog -i rtmp://127.0.0.1/live/main -c:v libx264 -preset veryfast -b:v 2500k -maxrate 2500k -bufsize 5000k -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p -c:a aac -b:a 128k -ar 44100 -f flv "rtmp://live.twitch.tv/app/${TWITCH_STREAM_KEY}" > /tmp/relay.log 2>&1 &
   echo "RELAY ON $(date -u)"
 }
 relay_stop() {
@@ -286,7 +286,7 @@ restarted=0
 for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
-  if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/cmd_on ]; then rm -f /tmp/cmd_on; relay_start; fi
   if [ -f /tmp/cmd_off ]; then rm -f /tmp/cmd_off; relay_stop; fi
   if [ -f /tmp/cmd_irl_on ]; then
