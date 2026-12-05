@@ -83,7 +83,7 @@ fi
 cat > /tmp/pull.sh <<'PULL'
 #!/bin/bash
 while :; do
-  ffmpeg -hide_banner -loglevel error -timeout 8000000 -fflags +genpts -i "$2" -c:v copy -c:a aac -b:a 128k -af aresample=async=1:first_pts=0 -f mpegts "udp://127.0.0.1:$3?pkt_size=1316" &
+  ffmpeg -hide_banner -loglevel error -timeout 8000000 -fflags +genpts -i "$2" -c:v copy -c:a aac -b:a 128k -ar 44100 -ac 2 -af aresample=44100:async=1000:first_pts=0 -f mpegts "udp://127.0.0.1:$3?pkt_size=1316" &
   echo $! > "/tmp/pull_$1.pid"
   wait $!
   echo "pull $1 caido, reintento en 3s"; sleep 3
