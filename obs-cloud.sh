@@ -37,7 +37,7 @@ ss -ltn | grep ':1935' || { echo "FATAL: port 1935 not listening"; exit 1; }
 # --- VOD pipeline (modo replay): descarga, remux y bucle hacia rtmp://127.0.0.1/src/vods ---
 vodloop() {
   mkdir -p vod && cd vod
-  VODS="v2946352364 v2945473283 v2948056239"
+  VODS="v2948056239 v2945473283 v2946352364"
   rm -f *.ts list.txt
   i=0
   for V in $VODS; do
@@ -49,6 +49,9 @@ vodloop() {
     ffmpeg -y -loglevel error -i "$f.mp4" -c copy -bsf:v h264_mp4toannexb -bsf:a aac_adtstoasc -fflags +genpts -avoid_negative_ts make_zero "$f.ts" || { echo "DROP $V (remux)"; continue; }
     dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f.ts" | cut -d. -f1)
     [ "${dur:-0}" -ge 60 ] || { echo "DROP $V (dur=$dur)"; continue; }
+    yavg=$( (for t in 30 120 300; do ffmpeg -hide_banner -ss $t -i "$f.ts" -frames:v 1 -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | cut -d= -f2; done) | awk '{s+=$1;n++} END{ if(n) printf "%d", s/n; else print 99}')
+    echo "LUMA $V yavg=$yavg"
+    [ "${yavg:-99}" -ge 25 ] || { echo "DROP $V (negro, luma=$yavg)"; rm -f "$f.mp4" "$f.ts"; continue; }
     rm -f "$f.mp4"
     echo "OK $f.ts dur=${dur}s"
     echo "file '$PWD/$f.ts'" >> list.txt
@@ -294,6 +297,8 @@ for i in $(seq 1 $ITER); do
   sleep 10
   if [ -f /tmp/relay_want ] && ! pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null; then echo "RELAY WATCHDOG: ffmpeg caido, relog:"; tail -5 /tmp/relay.log; relay_start; fi
   if [ $((i % 6)) = 3 ]; then echo "AUDIO src: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/src/vods -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; echo "AUDIO obs-out: $(timeout 12 ffmpeg -hide_banner -t 4 -i rtmp://127.0.0.1/live/main -vn -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume|Audio:' | sed 's/^ *//' | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 4 ] && [ $i -lt 60 ]; then echo "VODLOG: $(grep -E 'LUMA|DROP|OK vod' /tmp/vodloop.log 2>/dev/null | tr '\n' ' ')"; fi
+  if [ $((i % 6)) = 4 ]; then echo "VIDEO obs-out luma: $(timeout 12 ffmpeg -hide_banner -i rtmp://127.0.0.1/live/main -frames:v 3 -vf 'signalstats,metadata=print:key=lavfi.signalstats.YAVG' -an -f null - 2>&1 | grep -o 'YAVG=[0-9.]*' | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ]; then echo "CHATCMD LOG: $(tail -3 /tmp/chatcmd.log | tr '\n' ' ')"; fi
   if [ $((i % 6)) = 0 ] && [ -f /tmp/relay_want ]; then echo "RELAY STATE: $(pgrep -f 'ffmpeg.*live\.twitch\.tv' | head -1) log: $(tail -2 /tmp/relay.log | tr '\n' ' ') prog: $(grep -E '^(frame|speed|out_time=)' /tmp/relay.prog 2>/dev/null | tail -3 | tr '\n' ' ')"; fi
   if [ -f /tmp/relay_want ] && [ -f /tmp/relay_t0 ] && pgrep -f 'ffmpeg.*live\.twitch\.tv' > /dev/null && [ $(( $(date +%s) - $(cat /tmp/relay_t0) )) -gt 45 ]; then
