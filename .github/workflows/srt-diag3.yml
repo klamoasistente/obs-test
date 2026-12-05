@@ -12,13 +12,13 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg python3-numpy > /dev/null 2>&1
           echo "=== probe"
-          timeout 30 ffprobe -v error -show_entries stream=codec_name,sample_rate,channels,profile -of compact "$PLAYER_URL_PC" 2>&1 | head -5
-          timeout 60 ffmpeg -hide_banner -loglevel error -timeout 8000000 -fflags +genpts -i "$PLAYER_URL_PC" -t 30 \
+          true
+          timeout 100 ffmpeg -hide_banner -loglevel error -timeout 8000000 -fflags +genpts -i "$PLAYER_URL_PC" -t 25 \
             -map 0:a -f s16le -ac 1 -ar 48000 /tmp/A.raw \
-            -map 0:a -c:a aac -b:a 128k -ar 44100 -ac 2 -af aresample=44100:async=1000:first_pts=0 /tmp/B.m4a \
-            -map 0:a -c:a aac -b:a 128k -ar 44100 -ac 2 -af aresample=44100 /tmp/C.m4a \
-            -map 0:a -c:a copy /tmp/D.m4a
-          for k in B C D; do ffmpeg -y -loglevel error -i /tmp/$k.m4a -f s16le -ac 1 -ar 48000 /tmp/$k.raw; done
+            -map 0:a -c:a aac -b:a 128k -ar 44100 -ac 2 -af aresample=44100:async=1000:first_pts=0 -f mpegts /tmp/B.ts \
+            -map 0:a -c:a aac -b:a 128k -ar 44100 -ac 2 -af aresample=44100 -f mpegts /tmp/C.ts \
+            -map 0:a -c:a copy -f mpegts /tmp/D.ts
+          for k in B C D; do ffmpeg -y -loglevel error -i /tmp/$k.ts -f s16le -ac 1 -ar 48000 /tmp/$k.raw; done
           python3 - <<'PY'
           import numpy as np
           for k,n in [('A','fuente cruda decodificada'),('B','pull.sh actual async=1000 aac44.1'),('C','aac44.1 sin async'),('D','copy audio sin recodificar')]:
