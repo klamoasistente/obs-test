@@ -92,7 +92,7 @@ try:
     ws.recv(); ws.send(json.dumps({"op":1,"d":{"rpcVersion":1}})); ws.recv()
     ws.send(json.dumps({"op":6,"d":{"requestType":sys.argv[1],"requestId":"1","requestData":{}}}))
     r=json.loads(ws.recv()); st=r["d"].get("requestStatus",{})
-    print(sys.argv[1], "result=", st.get("result"), "code=", st.get("code"))
+    print(sys.argv[1], "result=", st.get("result"), "code=", st.get("code"), "data=", r["d"].get("responseData"))
     ws.close()
 except Exception as e:
     print("ERR",e)
@@ -139,7 +139,7 @@ sleep 10
 echo "=== noalbs startup"; head -30 /tmp/noalbs.log
 phase() { echo "--- phase $1"; for i in 1 2 3 4 5 6; do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done; top -b -n1 | head -12 | tail -5; }
 echo "=== WATCH WINDOW OPEN (Daniel can type commands in Twitch chat now)"
-if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "starting Twitch output"; python3 /tmp/wscmd.py StartStream; sleep 6; fi
+if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "starting Twitch output"; python3 /tmp/wscmd.py StartStream; sleep 6; for i in 1 2 3 4 5 6; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done; echo "--- obs.log rtmp lines"; grep -iE 'rtmp|connect|error|stream' /tmp/obs.log | tail -20; fi
 for i in $(seq 1 60); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
 if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "stopping Twitch output"; python3 /tmp/wscmd.py StopStream; sleep 8; fi
 top -b -n1 | head -12 | tail -5
