@@ -1,11 +1,19 @@
 name: obs-test13
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      golive:
+        description: 'stream to Twitch during the window (yes/no)'
+        required: true
+        default: 'no'
 jobs:
   test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     env:
       TWITCH_BOT_OAUTH: ${{ secrets.TWITCH_BOT_OAUTH }}
+      TWITCH_STREAM_KEY: ${{ secrets.TWITCH_STREAM_KEY }}
+      STREAM_TO_TWITCH: ${{ inputs.golive }}
     steps:
       - uses: actions/checkout@v4
       - run: bash test13.sh
