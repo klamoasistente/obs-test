@@ -4,7 +4,7 @@ on:
 jobs:
   diag:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 6
     env:
       PLAYER_URL_PC: ${{ secrets.PLAYER_URL_PC }}
     steps:
@@ -12,13 +12,11 @@ jobs:
         run: |
           set -x
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null 2>&1
-          echo "SCHEME_CHECK:"; case "$PLAYER_URL_PC" in srt://*) echo "SCHEME_OK";; *) echo "SCHEME_BAD";; esac
-          echo "LEN=${#PLAYER_URL_PC}"
-          echo "PREFIX7=${PLAYER_URL_PC:0:7}"
-          echo "CHARS: $(printf %s "$PLAYER_URL_PC" | od -c | head -2)" 
-          ffmpeg -version | head -2
-          echo "--- protocols:"; ffmpeg -protocols 2>/dev/null | grep -i srt || echo "NO SRT IN FFMPEG"
-          echo "--- pull 5s from player url:"
-          timeout 25 ffmpeg -hide_banner -t 5 -i "$PLAYER_URL_PC" -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -E 'YAVG=|Stream #|Error|error' | head -20
-          echo "--- probe:"
-          timeout 20 ffprobe -hide_banner "$PLAYER_URL_PC" 2>&1 | tail -6
+          U="$PLAYER_URL_PC"; HOST="${U#srt://}"; HOST="${HOST%%/*}"
+          NOSLASH="srt://${HOST}?streamid=play/live/498669834/978bbd31"
+          for V in "WITHSLASH:$U" "NOSLASH:$NOSLASH" "NOSLASHLAT:${NOSLASH}&latency=1000000"; do
+            NAME="${V%%:*}"; URL="${V#*:}"
+            echo "=== VARIANT $NAME"
+            timeout 20 ffmpeg -hide_banner -timeout 8000000 -t 4 -i "$URL" -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -E 'YAVG=|Stream #|rror|Operation|timeout' | head -6
+            echo "=== END $NAME (exit $?)"
+          done
