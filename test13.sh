@@ -2,7 +2,14 @@
 set +x
 sudo add-apt-repository -y ppa:obsproject/obs-studio > /dev/null 2>&1
 sudo apt-get update -qq
-sudo apt-get install -y -qq obs-studio xvfb ffmpeg libgl1-mesa-dri python3-websocket curl ca-certificates > /dev/null 2>&1
+sudo apt-get install -y -qq obs-studio xvfb ffmpeg libgl1-mesa-dri python3-websocket curl ca-certificates nginx libnginx-mod-rtmp > /dev/null 2>&1
+if [ "${STREAM_TO_TWITCH:-no}" != "yes" ]; then
+  printf 'rtmp { server { listen 1935; application live { live on; record off; } } }\n' | sudo tee /etc/nginx/rtmp.conf
+  echo 'include /etc/nginx/rtmp.conf;' | sudo tee -a /etc/nginx/nginx.conf
+  sudo nginx || { echo "FATAL: nginx start failed"; exit 1; }
+  for n in $(seq 1 15); do ss -ltn 2>/dev/null | grep -q ':1935' && break; sleep 1; done
+  ss -ltn | grep ':1935' || { echo "FATAL: port 1935 not listening"; exit 1; }
+fi
 obs --version | head -1
 # NOALBS linux binary
 mkdir -p /tmp/noalbs && cd /tmp/noalbs
@@ -49,10 +56,11 @@ EOF
 python3 - <<'PYSVC'
 import json,os
 if os.environ.get("STREAM_TO_TWITCH")=="yes" and os.environ.get("TWITCH_STREAM_KEY"):
-    json.dump({"settings":{"server":"rtmp://live.twitch.tv/app","key":os.environ["TWITCH_STREAM_KEY"]},"type":"rtmp_custom"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
-    print("stream service configured (key not shown)")
+    srv="rtmp://live.twitch.tv/app"; key=os.environ["TWITCH_STREAM_KEY"]; mode="TWITCH"
 else:
-    print("stream service NOT configured (STREAM_TO_TWITCH!=yes)")
+    srv="rtmp://127.0.0.1/live"; key="test"; mode="LOCAL"
+json.dump({"settings":{"server":srv,"key":key,"use_auth":False},"type":"rtmp_custom"},open(os.path.expanduser("~/.config/obs-studio/basic/profiles/test/service.json"),"w"))
+print("stream service configured mode=",mode,"(key not shown)")
 PYSVC
 python3 - <<'PY'
 import json,os
@@ -128,7 +136,7 @@ statxml() { printf '<rtmp><server><application><name>publish</name><live><stream
 statxml 2500000 '<active/>'
 python3 /tmp/stats.py &
 export LIBGL_ALWAYS_SOFTWARE=1
-xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startrecording --disable-shutdown-check --disable-updater > /tmp/obs.log 2>&1 &
+xvfb-run -a -s "-screen 0 1280x720x24" obs --collection test --profile test --startrecording --startstreaming --disable-shutdown-check --disable-updater > /tmp/obs.log 2>&1 &
 echo "$(date +%s)" > /tmp/rec0
 sleep 12
 python3 /tmp/getscene.py
@@ -139,9 +147,14 @@ sleep 10
 echo "=== noalbs startup"; head -30 /tmp/noalbs.log
 phase() { echo "--- phase $1"; for i in 1 2 3 4 5 6; do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done; top -b -n1 | head -12 | tail -5; }
 echo "=== WATCH WINDOW OPEN (Daniel can type commands in Twitch chat now)"
-if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "starting Twitch output"; python3 /tmp/wscmd.py StartStream; sleep 6; for i in 1 2 3 4 5 6; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done; echo "--- obs.log rtmp lines"; grep -iE 'rtmp|connect|error|stream' /tmp/obs.log | tail -20; fi
+echo "stream output started via --startstreaming at OBS launch"
+sleep 5; for i in 1 2 3 4 5 6; do python3 /tmp/wscmd.py GetStreamStatus; sleep 5; done
+if [ "${STREAM_TO_TWITCH:-no}" != "yes" ]; then
+  if timeout 20 ffmpeg -i rtmp://127.0.0.1/live/test -frames:v 30 -f null - 2>probe.err; then echo "LOCAL PROBE OK"; else echo "LOCAL PROBE FAIL"; tail -2 probe.err; fi
+fi
+echo "--- obs.log rtmp lines"; grep -iE 'rtmp|connect|error|stream' /tmp/obs.log | grep -vi websocket | tail -20
 for i in $(seq 1 60); do sleep 10; line="$(date +%s) $(date +%H:%M:%S) scene=$(python3 /tmp/getscene.py)"; echo "$line"; echo "$line" >> /tmp/scenes.log; done
-if [ "${STREAM_TO_TWITCH:-no}" = "yes" ]; then echo "stopping Twitch output"; python3 /tmp/wscmd.py StopStream; sleep 8; fi
+echo "stopping stream output"; python3 /tmp/wscmd.py StopStream; sleep 8
 top -b -n1 | head -12 | tail -5
 echo "=== noalbs log tail"; tail -60 /tmp/noalbs.log
 python3 - <<'PYN3'
